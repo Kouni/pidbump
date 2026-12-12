@@ -4,17 +4,21 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, ubuntu-latest]
+        os: [macos-latest, ubuntu-latest]  # macos-14 image is retired; latest is still Apple Silicon
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - run: uname -a && rustc --version && bash --version | head -1
+      # repo uses SHA-256 objects, which actions/checkout@v4 cannot fetch
+      - run: git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" .
+      - run: uname -a && uname -m && rustc --version && bash --version | head -1
       - run: cargo build --release
       - run: cargo test
       - run: RUSTFLAGS="--cfg pidbump_fake_macos" CARGO_TARGET_DIR=target/fakemac cargo test
