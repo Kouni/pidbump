@@ -19,9 +19,14 @@ jobs:
       # repo uses SHA-256 objects, which actions/checkout@v4 cannot fetch
       - run: git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" .
       - run: uname -a && uname -m && rustc --version && bash --version | head -1
+      # default pid_max is 4194304: a full lap cannot finish inside the tool's time budget
+      - if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.pid_max=32768
       - run: cargo build --release
       - run: cargo test
-      - run: RUSTFLAGS="--cfg pidbump_fake_macos" CARGO_TARGET_DIR=target/fakemac cargo test
+      # the fake only exists to type-check the macOS path on Linux; real macOS uses the real one
+      - if: runner.os == 'Linux'
+        run: RUSTFLAGS="--cfg pidbump_fake_macos" CARGO_TARGET_DIR=target/fakemac cargo test
       # if: always() so one failing stage does not hide the results of the others
       - if: always()
         run: tests/integration.sh target/release/pidbump

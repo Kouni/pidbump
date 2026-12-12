@@ -24,7 +24,9 @@ trap 'rm -f "$OUT"' EXIT
 if [ "$OS" = Darwin ]; then MIN=100 MAX=99998; else MIN=300 MAX=$(( $(cat /proc/sys/kernel/pid_max) - 1 )); fi
 
 cur() { : & local p=$!; wait $p; echo $p; }          # last allocated pid (costs one fork)
-in_use() { kill -0 "$1" 2>/dev/null || kill -0 -- "-$1" 2>/dev/null || [ -d "/proc/$1" ]; }
+# ps, not kill -0: kill fails with EPERM on other users' processes, which made root-owned pids look free on macOS.
+# /proc/N also catches Linux thread ids, which ps -A does not list.
+in_use() { ps -A -o pid= -o pgid= | awk -v p="$1" '$1 == p || $2 == p { f = 1 } END { exit !f }' || [ -d "/proc/$1" ]; }
 free_from() { local t=$1; while in_use "$t"; do t=$((t + 1)); [ "$t" -gt "$MAX" ] && t=$MIN; done; echo "$t"; }
 ahead() { # free pid N steps ahead, wrapping like the kernel
     local t=$(( $(cur) + $1 ))
@@ -98,10 +100,10 @@ fi
 # --- 3. normal runs ---
 T=$(ahead 300);  run "$T"; result "short jump (serial only) to $T" 0 $? "ok: last pid=$T"
 T=$(ahead 6000); run "$T"; result "bulk jump to $T" 0 $? "ok: last pid=$T"
-if [ "$OS" != Darwin ] || [ $FULL = 1 ]; then
+if [ $FULL = 1 ] || { [ "$OS" != Darwin ] && [ "$MAX" -le 99999 ]; }; then
     T=$(free_from $((MIN + 50))); run "$T"; result "full wrap-around to $T" 0 $? "ok: last pid=$T"
 else
-    skip "full wrap-around" "pass --full (burns a whole lap of PIDs)"
+    skip "full wrap-around" "pass --full (burns a whole lap of PIDs; needs pid_max <= ~100000 to finish in time)"
 fi
 
 # --- 3b. footprint: never more than main + its child + n workers + n worker children ---
@@ -174,7 +176,8 @@ if [ "$(id -u)" = 0 ]; then
         LIM="runuser -u nobody -- bash -c" LBIN=/tmp/pidbump-under-test LMINE=0
     fi
 else
-    LIM="bash -c" LBIN=$BIN LMINE=$(ps -axo ruid= | awk -v u="$(id -u)" '$1 == u' | wc -l | tr -d ' ')
+    PSALL=-ax; [ "$OS" = Linux ] && PSALL=-eL   # RLIMIT_NPROC counts threads on Linux
+    LIM="bash -c" LBIN=$BIN LMINE=$(ps $PSALL -o ruid= | awk -v u="$(id -u)" '$1 == u' | wc -l | tr -d ' ')
 fi
 if [ -n "$LIM" ]; then
     # exec: no extra fork after the limit is applied
