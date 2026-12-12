@@ -1,0 +1,25 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: uname -a && rustc --version && bash --version | head -1
+      - run: cargo build --release
+      - run: cargo test
+      - run: RUSTFLAGS="--cfg pidbump_fake_macos" CARGO_TARGET_DIR=target/fakemac cargo test
+      # if: always() so one failing stage does not hide the results of the others
+      - if: always()
+        run: tests/integration.sh target/release/pidbump
+      - if: always()
+        run: tests/integration.sh target/release/pidbump --full
