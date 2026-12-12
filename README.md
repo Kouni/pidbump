@@ -27,7 +27,7 @@ cargo build --release
 - **fork `EAGAIN`.** Backs off 5 ms per retry and gives up cleanly after 200 tries.
 - **Child processes.** Every child is reaped, so no zombies are left behind. Workers are owned by a guard that stops and reaps them on any exit path.
 - **Signals.** SIGINT, SIGTERM, SIGHUP and the 60 s SIGALRM timeout each set a flag. The workers are then stopped and reaped. Only unreaped children are signalled, so a recycled PID can never be hit.
-- **SIGKILL.** It can't be caught. Orphaned workers still stop by themselves at the bulk margin.
+- **SIGKILL.** It can't be caught. Each worker checks before every fork that the main process is still its parent, so orphaned workers stop at once and the lock is released.
 - **Runaway protection.** Besides the timer, a fork budget of one full lap stops the run if the kernel makes no progress.
 - **No panics on runtime paths.** This is enforced by clippy `deny(unwrap_used, expect_used, panic, indexing_slicing)`. Output errors (closed stdout/stderr, broken pipe) are ignored. Arguments are read with `args_os`, so non-UTF-8 input can't panic. `panic = "abort"` is set in the release profile.
 - **No vfork.** Current XNU has no shared-address-space vfork, so it would bring no speed-up, only undefined-behaviour risk.

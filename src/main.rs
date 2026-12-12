@@ -92,6 +92,8 @@ fn reap(pid: libc::pid_t) {
 
 struct Fork<'a> {
     stop: &'a AtomicBool,
+    /// Workers set this to the main process: if it dies (SIGKILL), stop instead of burning on unsupervised.
+    parent: Option<libc::pid_t>,
 }
 
 impl Alloc for Fork<'_> {
@@ -99,7 +101,8 @@ impl Alloc for Fork<'_> {
     fn burn(&mut self) -> Result<i64, Abort> {
         let mut tries = 0;
         loop {
-            if self.stop.load(Ordering::SeqCst) {
+            // SAFETY: getppid is a trivial getter.
+            if self.stop.load(Ordering::SeqCst) || self.parent.is_some_and(|m| unsafe { libc::getppid() } != m) {
                 return Err(Abort::Signal);
             }
             // SAFETY: this process never starts threads, and the child only calls _exit,
@@ -490,8 +493,8 @@ impl Drop for Workers {
     }
 }
 
-fn worker(r: Range, t: i64) -> i32 {
-    let mut a = Fork { stop: &STOP };
+fn worker(r: Range, t: i64, main: libc::pid_t) -> i32 {
+    let mut a = Fork { stop: &STOP, parent: Some(main) };
     let res = a.burn().and_then(|q| {
         check_range(r, q, false)?;
         run(&mut a, r, &STOP, q, t, MARGIN)
@@ -585,7 +588,9 @@ fn real_main() -> i32 {
 
 /// Probe, bulk phase with `n` workers, serial phase. Returns the last PID allocated.
 fn drive(r: Range, t: i64, n: i64) -> Result<i64, Abort> {
-    let mut a = Fork { stop: &STOP };
+    let mut a = Fork { stop: &STOP, parent: None };
+    // SAFETY: trivial getter. Taken before forking so a worker can't miss an early death.
+    let me = unsafe { libc::getpid() };
     let mut p = a.burn()?;
     check_range(r, p, false)?;
     // Probe only with room to spare: a passing probe advances at most PROBE_SPAN, so it can't pass t.
@@ -603,7 +608,7 @@ fn drive(r: Range, t: i64, n: i64) -> Result<i64, Abort> {
             // so the parent's Workers guard is never dropped in the child.
             let c = unsafe { libc::fork() };
             if c == 0 {
-                let code = worker(r, t);
+                let code = worker(r, t, me);
                 unsafe { libc::_exit(code) }
             }
             if c < 0 {

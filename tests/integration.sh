@@ -133,7 +133,7 @@ sigtest "SIGTERM to main" TERM main
 sigtest "SIGHUP to main (terminal closed)" HUP main
 sigtest "SIGALRM to main (timeout path)" ALRM main
 
-# SIGKILL can't be caught: orphaned workers must still finish on their own and vanish
+# SIGKILL can't be caught: orphaned workers must notice the dead parent and vanish
 T=$(ahead 30000)
 "$BIN" "$T" >"$OUT" 2>&1 &
 M=$!
@@ -191,7 +191,7 @@ fi
 # --- 8. kernel range changes mid-run (Linux, root, --kernel) ---
 if [ $KERNEL = 1 ] && [ "$OS" = Linux ] && [ -w /proc/sys/kernel/pid_max ]; then
     ORIG=$(cat /proc/sys/kernel/pid_max)
-    T=$(free_from $((MIN + 100)))   # needs a wrap
+    T=$(ahead $((MAX - MIN - 2000)))   # nearly a full lap: still running when pid_max changes, wherever the counter is
     "$BIN" "$T" >"$OUT" 2>&1 & M=$!
     wait_running; echo $((ORIG + 8000)) >/proc/sys/kernel/pid_max
     wait $M; R=$?; echo "$ORIG" >/proc/sys/kernel/pid_max
