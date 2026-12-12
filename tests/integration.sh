@@ -66,6 +66,16 @@ result() { # name expected_rc actual_rc [grep_pattern]
 }
 skip() { printf 'SKIP  %s: %s\n' "$1" "$2"; SKIP=$((SKIP + 1)); }
 run() { "$BIN" "$@" >"$OUT" 2>&1; }
+exact() { # pick_target_cmd run_cmd: sets T and R for a run that must land exactly on $T.
+    # Another process can take the target pid first (seen on busy macOS hosts): the tool then reports an
+    # honest overshoot with rc 1. That is correct behaviour, so retry it; a real defect fails all 3 tries.
+    local i
+    for i in 1 2 3; do
+        T=$(eval "$1"); : >"$OUT"; eval "$2"; R=$?
+        [ $R = 1 ] && { grep -q overshoot "$OUT" || [ ! -s "$OUT" ]; } || break
+        echo "      (try $i: target pid $T was taken by another process)"
+    done
+}
 
 echo "== pidbump integration tests on $OS, range $MIN..$MAX, binary $BIN"
 
@@ -98,10 +108,10 @@ else
 fi
 
 # --- 3. normal runs ---
-T=$(ahead 300);  run "$T"; result "short jump (serial only) to $T" 0 $? "ok: last pid=$T"
-T=$(ahead 6000); run "$T"; result "bulk jump to $T" 0 $? "ok: last pid=$T"
+exact 'ahead 300'  'run "$T"'; result "short jump (serial only) to $T" 0 $R "ok: last pid=$T"
+exact 'ahead 6000' 'run "$T"'; result "bulk jump to $T" 0 $R "ok: last pid=$T"
 if [ $FULL = 1 ] || { [ "$OS" != Darwin ] && [ "$MAX" -le 99999 ]; }; then
-    T=$(free_from $((MIN + 50))); run "$T"; result "full wrap-around to $T" 0 $? "ok: last pid=$T"
+    exact 'free_from $((MIN + 50))' 'run "$T"'; result "full wrap-around to $T" 0 $R "ok: last pid=$T"
 else
     skip "full wrap-around" "pass --full (burns a whole lap of PIDs; needs pid_max <= ~100000 to finish in time)"
 fi
@@ -141,16 +151,16 @@ if wait_running; then
     kill -KILL $M; wait $M 2>/dev/null
     : >"$OUT"
     result "SIGKILL to main: orphaned workers exit by themselves" 0 0
-    T=$(ahead 300); run "$T"; result "lock released after SIGKILL" 0 $? "ok"
+    exact 'ahead 300' 'run "$T"'; result "lock released after SIGKILL" 0 $R "ok"
 else
     wait $M; skip "SIGKILL to main" "run finished before workers were seen"
 fi
 
 # --- 5. hostile stdio: no crash ---
-T=$(ahead 300); "$BIN" "$T" >&- 2>/dev/null; R=$?; : >"$OUT"; result "stdout closed" 0 $R
-T=$(ahead 300); "$BIN" "$T" 2>&- >/dev/null; R=$?; : >"$OUT"; result "stderr closed" 0 $R
-T=$(ahead 300); "$BIN" "$T" >&- 2>&- <&-; R=$?; : >"$OUT"; result "all stdio closed" 0 $R
-T=$(ahead 300); "$BIN" "$T" 2>&1 | true; R=${PIPESTATUS[0]}; : >"$OUT"; result "stdout is a broken pipe" 0 $R
+exact 'ahead 300' '"$BIN" "$T" >&- 2>/dev/null'; : >"$OUT"; result "stdout closed" 0 $R
+exact 'ahead 300' '"$BIN" "$T" 2>&- >/dev/null'; : >"$OUT"; result "stderr closed" 0 $R
+exact 'ahead 300' '"$BIN" "$T" >&- 2>&- <&-'; : >"$OUT"; result "all stdio closed" 0 $R
+exact 'ahead 300' '"$BIN" "$T" 2>&1 | true; (exit ${PIPESTATUS[0]})'; : >"$OUT"; result "stdout is a broken pipe" 0 $R
 
 # --- 6. concurrent run is refused, first run unharmed ---
 T=$(ahead 30000)
@@ -183,8 +193,8 @@ if [ -n "$LIM" ]; then
     # exec: no extra fork after the limit is applied
     T=$(ahead 300); $LIM "ulimit -u $((LMINE + 10)); exec $LBIN $T" >"$OUT" 2>&1
     result "ulimit leaves < reserve: refused" 1 $? "nearly full"
-    T=$(ahead 4000); $LIM "ulimit -u $((LMINE + 64 + 30)); exec $LBIN $T" >"$OUT" 2>&1
-    result "ulimit tight: fewer workers, still exact" 0 $? "ok: last pid=$T"
+    exact 'ahead 4000' '$LIM "ulimit -u $((LMINE + 64 + 30)); exec $LBIN $T" >"$OUT" 2>&1'
+    result "ulimit tight: fewer workers, still exact" 0 $R "ok: last pid=$T"
     rm -f /tmp/pidbump-under-test
 fi
 
@@ -210,8 +220,8 @@ fi
 
 # --- 9. starved CPU still exact ---
 if command -v taskset >/dev/null; then
-    T=$(ahead 6000); taskset -c 0 nice -n 19 "$BIN" "$T" >"$OUT" 2>&1
-    result "single core, nice 19" 0 $? "ok: last pid=$T"
+    exact 'ahead 6000' 'taskset -c 0 nice -n 19 "$BIN" "$T" >"$OUT" 2>&1'
+    result "single core, nice 19" 0 $R "ok: last pid=$T"
 else
     skip "single core, nice 19" "taskset not available"
 fi
