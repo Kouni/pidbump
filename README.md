@@ -19,14 +19,26 @@ cargo build --release
 1. **Range.** macOS: XNU `PID_MAX` (99999) is a compile-time kernel constant, and no sysctl exposes it. After a wrap, allocation restarts at 100. The tool assumes this range and verifies it: it refuses to start if any live PID is at or above 99999, and aborts if the kernel ever hands out a PID outside the range or wraps before reaching the target. Linux: reads `/proc/sys/kernel/pid_max`.
 2. **Prechecks.** It refuses a target that is in use as a process *or* as a process-group ID (XNU skips both), and refuses to start while another run is active for the same user (lock file in `$TMPDIR`).
 3. **Probe.** 8 serial forks must consume at most 512 PIDs. Otherwise allocation is randomized or the system is spawning heavily, and the tool refuses.
-4. **Bulk.** One worker per P-core (`hw.perflevel0.physicalcpu`, max 16) forks in parallel until 2000 PIDs before the target.
-5. **Serial.** The rest is done one fork at a time, so the run lands exactly.
+4. **Calibrate.** A `posix_spawn` that fails at exec (the path is `/dev/null/x`, so nothing can ever run) still makes the kernel allocate and free one PID, at roughly a quarter of the cost of a fork. 32 of them must move the counter by at least 32, otherwise the tool stays on plain forks.
+5. **Bulk.** One worker per P-core (`hw.perflevel0.physicalcpu`, max 16) burns PIDs with those failing spawns until 2000 PIDs before the target. Position is only ever read from a real fork. A blind burst covers at most half of the *free* PIDs left before the next landmark (live PIDs are counted out, since the kernel jumps over them), and all workers' bursts together stay inside half of the 2000 margin.
+6. **Serial.** The main process closes the rest the same way, and the last 64 PIDs before the target, and before the wrap, are done one fork at a time. The run lands exactly and the wrap is still observed PID by PID.
+
+## Speed
+
+The cost is the kernel's, not the tool's: creating and destroying a process serializes on kernel locks, so more workers do not help past two or three. Measured on GitHub's macOS 26 arm64 runners (3-5 vCPU VMs), worst case = a whole lap of 99,899 PIDs:
+
+| Host state | Kernel ceiling, failing spawn | Kernel ceiling, fork | Full lap with pidbump |
+|---|---|---|---|
+| quiet VM | 30-45k PIDs/s | 7-12k PIDs/s | 2.2-4.5 s |
+| noisy shared VM | 3-24k PIDs/s | 2.6-6k PIDs/s | 5-17 s |
+
+The 60 s hard timeout is unchanged. Real hardware was not measured. Linux at the default `pid_max` of 4194304 is 42 times the distance and will usually not fit in the timeout.
 
 ## Safety
 
 - **Process table.** Free slots are computed from `kern.maxproc`, `RLIMIT_NPROC` and the live process count. 64 slots are always left free, and the worker count shrinks to fit. Peak usage is `2 × workers + 2` processes.
 - **fork `EAGAIN`.** Backs off 5 ms per retry and gives up cleanly after 200 tries.
-- **Target taken mid-run.** The in-use check runs once, before starting. If another process takes the target PID afterwards, the kernel skips it; pidbump stops on the next PID, prints `overshoot: last pid=N` and exits 3. It never laps again by itself: re-running costs nearly a full lap (16-33 s measured on GitHub's macOS arm64 runners, against the 60 s hard timeout).
+- **Target taken mid-run.** The in-use check runs once, before starting. If another process takes the target PID afterwards, the kernel skips it; pidbump stops on the next PID, prints `overshoot: last pid=N` and exits 3. It never laps again by itself: re-running costs nearly a full lap (see Speed).
 - **Child processes.** Every child is reaped, so no zombies are left behind. Workers are owned by a guard that stops and reaps them on any exit path.
 - **Signals.** SIGINT, SIGTERM, SIGHUP and the 60 s SIGALRM timeout each set a flag. The workers are then stopped and reaped. Only unreaped children are signalled, so a recycled PID can never be hit.
 - **SIGKILL.** It can't be caught. Each worker checks before every fork that the main process is still its parent, so orphaned workers stop at once and the lock is released.

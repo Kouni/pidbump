@@ -1,6 +1,7 @@
 //! pidbump: advance the PID counter until the last allocated PID == TARGET.
 //!
-//! Parallel bulk phase, then a serial phase for the last MARGIN PIDs so it lands exactly.
+//! Parallel bulk phase that burns PIDs blind with failing posix_spawn calls, then a serial phase for
+//! the last MARGIN PIDs. Position is only ever read from real forks, so it lands exactly.
 //! The PID range is detected per OS and then verified against what the kernel actually hands out;
 //! any mismatch aborts instead of guessing.
 //!
