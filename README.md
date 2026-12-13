@@ -25,14 +25,16 @@ cargo build --release
 
 ## Speed
 
-The cost is the kernel's, not the tool's: creating and destroying a process serializes on kernel locks, so more workers do not help past two or three. Measured on GitHub's macOS 26 arm64 runners (3-5 vCPU VMs), worst case = a whole lap of 99,899 PIDs:
+The cost is the kernel's, not the tool's: creating and destroying a process serializes on kernel locks, so more workers do not help past two or three. A full lap (99,899 PIDs, the worst case) in 5 s needs about 20,000 PIDs/s.
 
-| Host state | Kernel ceiling, failing spawn | Kernel ceiling, fork | Full lap with pidbump |
-|---|---|---|---|
-| quiet VM | 30-45k PIDs/s | 7-12k PIDs/s | 2.2-4.5 s |
-| noisy shared VM | 3-24k PIDs/s | 2.6-6k PIDs/s | 5-17 s |
+Measured on GitHub's macOS 26 arm64 runners (3-5 vCPU VMs), 52 full laps: **20 finished under 5 s**, median 6.3 s, range 2.0-18.0 s. The lap time follows what the VM can do at that moment, measured with a plain C loop on the same VM right before each lap:
 
-The 60 s hard timeout is unchanged. Real hardware was not measured. Linux at the default `pid_max` of 4194304 is 42 times the distance and will usually not fit in the timeout.
+| Kernel ceiling at that moment (failing spawn) | Fork ceiling | Full lap with pidbump |
+|---|---|---|
+| 28-43k PIDs/s | 7-9k PIDs/s | 2.4-4.1 s |
+| 3-24k PIDs/s, erratic | 2.6-6k PIDs/s | 5-17 s |
+
+With forks alone, the same laps would take about 11-38 s. The 60 s hard timeout is unchanged. Real hardware was not measured. Linux at the default `pid_max` of 4194304 is 42 times the distance and will usually not fit in the timeout.
 
 ## Safety
 
