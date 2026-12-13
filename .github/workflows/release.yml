@@ -1,5 +1,9 @@
 name: release
+# Two ways to release the version in Cargo.toml:
+#   - Actions tab -> release -> Run workflow (on main): builds, then creates tag vX.Y.Z and the release
+#   - push a tag vX.Y.Z
 on:
+  workflow_dispatch:
   push:
     tags: ['v*']
 
@@ -13,12 +17,14 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TAG: ${{ github.ref_name }}
     steps:
       # repo uses SHA-256 objects, which actions/checkout@v4 cannot fetch
-      - run: git clone --depth 1 --branch "$TAG" "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" .
-      - name: tag must match Cargo.toml
-        run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" = "$TAG"
+      - run: git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" .
+      - name: version from Cargo.toml; a pushed tag must match it
+        run: |
+          TAG="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          [ "$GITHUB_REF_TYPE" != tag ] || test "$GITHUB_REF_NAME" = "$TAG"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
       - run: test "$(uname -m)" = arm64
       - run: cargo build --release --locked
       - run: cargo test --locked
@@ -32,6 +38,6 @@ jobs:
           file "$A/pidbump"; cat "$A.tar.gz.sha256"
       - name: publish
         run: |
-          gh release create "$TAG" pidbump-"$TAG"-aarch64-apple-darwin.tar.gz* --verify-tag --title "pidbump $TAG" --notes "macOS arm64 (Apple Silicon) binary, built and tested on GitHub's macos-latest runner. Usage, exit codes and measured speed are in the README inside the archive.
+          gh release create "$TAG" pidbump-"$TAG"-aarch64-apple-darwin.tar.gz* --target "$GITHUB_SHA" --title "pidbump $TAG" --notes "macOS arm64 (Apple Silicon) binary, built and tested on GitHub's macos-latest runner. Usage, exit codes and measured speed are in the README inside the archive.
 
           If you download it with a browser, macOS quarantines it; clear that with: xattr -d com.apple.quarantine pidbump"
