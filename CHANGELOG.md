@@ -4,6 +4,13 @@ Each release's notes on GitHub are the matching section of this file.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-13
+
+Documentation only. The program is the same as 0.3.2; this release exists so the README inside the archive matches the one on GitHub.
+
+### Changed
+- **README Speed section is shorter and has more data.** A worst-case lap on an Apple M1 Max takes 1.4-2.4 s (9 laps, median 1.7 s, the last four measured with 0.3.2). The table of shared-runner measurements is now two lines.
+
 ## [0.3.2] - 2026-12-13
 
 pidbump now cleans up after itself completely, has a licence, and has been measured on a real Mac. How PIDs are burned, the command line and the exit codes are the same as in 0.3.1.

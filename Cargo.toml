@@ -1,6 +1,6 @@
 [package]
 name = "pidbump"
-version = "0.3.2"
+version = "0.3.3"
 edition = "2021"
 rust-version = "1.77"
 description = "Advance the PID counter until the last allocated PID equals a target (macOS ARM64 first)"
