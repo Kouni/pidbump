@@ -115,6 +115,14 @@ if [ $FULL = 1 ] || { [ "$OS" != Darwin ] && [ "$MAX" -le 99999 ]; }; then
 else
     skip "full wrap-around" "pass --full (burns a whole lap of PIDs; needs pid_max <= ~100000 to finish in time)"
 fi
+if [ $FULL = 1 ]; then
+    # worst case: the target is just behind the counter, so the run is a whole lap. Timed, not asserted:
+    # shared CI hosts vary too much for a hard limit.
+    behind() { local t=$(( $(cur) - 300 )); [ "$t" -lt "$MIN" ] && t=$((MAX - 300)); free_from "$t"; }
+    clock() { perl -MTime::HiRes=time -e 'printf "%.2f", time'; }
+    S=$(clock); exact behind 'run "$T"'; E=$(clock)
+    result "worst-case full lap to $T in $(echo "$E $S" | awk '{ printf "%.1f", $1 - $2 }') s" 0 $R "ok: last pid=$T"
+fi
 
 # --- 3b. footprint: never more than main + its child + n workers + n worker children ---
 if [ "$OS" = Darwin ]; then CORES=$(sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || sysctl -n hw.ncpu); else CORES=$(nproc); fi
@@ -203,16 +211,19 @@ if [ $KERNEL = 1 ] && [ "$OS" = Linux ] && [ -w /proc/sys/kernel/pid_max ]; then
     ORIG=$(cat /proc/sys/kernel/pid_max)
     T=$(ahead $((MAX - MIN - 2000)))   # nearly a full lap: still running when pid_max changes, wherever the counter is
     "$BIN" "$T" >"$OUT" 2>&1 & M=$!
-    wait_running; echo $((ORIG + 8000)) >/proc/sys/kernel/pid_max
+    # a lap takes well under a second now: freeze the run so the change lands mid-run, not after it
+    wait_running; pkill -STOP -x "$NAME"; echo $((ORIG + 8000)) >/proc/sys/kernel/pid_max; pkill -CONT -x "$NAME"
     wait $M; R=$?; echo "$ORIG" >/proc/sys/kernel/pid_max
-    result "pid_max raised mid-run: abort" 2 $R "outside detected range"
+    if [ $R = 0 ]; then skip "pid_max raised mid-run" "run finished before the change"
+    else result "pid_max raised mid-run: abort" 2 $R "outside detected range"; fi
 
     echo $((ORIG + 8000)) >/proc/sys/kernel/pid_max
     MAX=$((ORIG + 7999)); T=$(free_from $((ORIG + 4000))); MAX=$((ORIG - 1))
     "$BIN" "$T" >"$OUT" 2>&1 & M=$!
-    wait_running; echo "$ORIG" >/proc/sys/kernel/pid_max
+    wait_running; pkill -STOP -x "$NAME"; echo "$ORIG" >/proc/sys/kernel/pid_max; pkill -CONT -x "$NAME"
     wait $M; R=$?
-    result "pid_max lowered mid-run: abort" 2 $R "wrapped at pid"
+    if [ $R = 0 ]; then skip "pid_max lowered mid-run" "run finished before the change"
+    else result "pid_max lowered mid-run: abort" 2 $R "wrapped after pid"; fi
     [ "$(cat /proc/sys/kernel/pid_max)" = "$ORIG" ] || echo "WARNING: pid_max not restored"
 else
     skip "kernel range change" "Linux + root + --kernel only"

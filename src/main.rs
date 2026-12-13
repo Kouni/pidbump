@@ -25,6 +25,9 @@ const PROBE: i64 = 8; // serial forks used to confirm PIDs are handed out sequen
 const PROBE_SPAN: i64 = 512; // more PIDs than this consumed by PROBE forks = not sequential
 const TIMEOUT_SECS: u32 = 60; // hard stop for any runaway
 const FORK_RETRIES: u32 = 200; // EAGAIN retries, 5 ms apart
+const FINE: i64 = 64; // the last PIDs before the target, and before the wrap, are always walked one real fork at a time
+const SKIP_MAIN: i64 = 1024; // most PIDs the main process burns blind between two real forks
+const CAL: i64 = 32; // blind burns used to confirm that they really consume PIDs
 
 // Write errors (closed stdout/stderr, broken pipe) are ignored: a message is never worth a crash.
 macro_rules! err { ($($a:tt)*) => {{ let _ = writeln!(std::io::stderr(), $($a)*); }} }
@@ -63,7 +66,7 @@ fn describe(e: &Abort, r: Range, t: i64) -> String {
             r.max - 1
         ),
         Abort::WrappedEarly { at } => {
-            format!("kernel wrapped at pid {at} before reaching {t}: range assumption is wrong")
+            format!("kernel wrapped after pid {at}, before reaching {t}: range assumption is wrong")
         }
         Abort::NotSequential { span } => format!(
             "{PROBE} forks consumed {span} PIDs: allocation is randomized or the system is spawning heavily"
@@ -75,6 +78,22 @@ fn describe(e: &Abort, r: Range, t: i64) -> String {
 /// Anything that hands out PIDs one at a time. The real one forks; tests use a simulated kernel.
 trait Alloc {
     fn burn(&mut self) -> Result<i64, Abort>;
+    /// Burn up to `n` PIDs without learning their values; may burn fewer, or none. Purely a speed-up:
+    /// position is only ever taken from `burn`.
+    fn skip(&mut self, _n: i64) {}
+}
+
+/// A posix_spawn that fails at exec still allocates (and frees) one PID, at a fraction of the cost of
+/// fork: about 4x the throughput on XNU. `calibrate` confirms it on the running kernel before use.
+fn burn_blind() {
+    const PATH: &[u8] = b"/dev/null/x\0"; // can never exist, so nothing is ever executed
+    let argv = [PATH.as_ptr() as *mut libc::c_char, std::ptr::null_mut()];
+    let envp = [std::ptr::null_mut::<libc::c_char>()];
+    // SAFETY: all pointers are valid NUL-terminated arrays that outlive the call. The result is
+    // ignored on purpose: whether a PID was consumed is measured by the next real fork.
+    unsafe {
+        libc::posix_spawn(std::ptr::null_mut(), PATH.as_ptr().cast(), std::ptr::null(), std::ptr::null(), argv.as_ptr(), envp.as_ptr());
+    }
 }
 
 fn errno() -> i32 {
@@ -95,9 +114,20 @@ struct Fork<'a> {
     stop: &'a AtomicBool,
     /// Workers set this to the main process: if it dies (SIGKILL), stop instead of burning on unsupervised.
     parent: Option<libc::pid_t>,
+    /// Most blind burns per `skip`; 0 until `calibrate` has shown they work.
+    skip_max: i64,
 }
 
 impl Alloc for Fork<'_> {
+    fn skip(&mut self, n: i64) {
+        for _ in 0..n.min(self.skip_max) {
+            if self.stop.load(Ordering::SeqCst) {
+                return;
+            }
+            burn_blind();
+        }
+    }
+
     /// Allocate exactly one PID and reap it.
     fn burn(&mut self) -> Result<i64, Abort> {
         let mut tries = 0;
@@ -157,6 +187,15 @@ fn run(a: &mut impl Alloc, r: Range, stop: &AtomicBool, mut p: i64, t: i64, stop
         if budget < 0 {
             return Err(Abort::Budget);
         }
+        // Go at most half-way blind, then look. The landmarks are the stopping point and, before it,
+        // the wrap: both are approached serially, so the wrap is still observed PID by PID.
+        let mut gap = remaining(r, p, t, need_wrap) - stop_at;
+        if need_wrap {
+            gap = gap.min(r.max - 1 - p);
+        }
+        if gap > FINE {
+            a.skip(gap / 2);
+        }
         let n = a.burn()?;
         if n < p {
             // One process's own PIDs only ever go down on a wrap.
@@ -189,6 +228,15 @@ fn probe(a: &mut impl Alloc, r: Range, stop: &AtomicBool, mut p: i64) -> Result<
     } else {
         Ok(p)
     }
+}
+
+/// Do blind burns consume PIDs on this kernel? Costs about CAL PIDs. Returns the new position.
+fn calibrate(a: &mut impl Alloc, r: Range, p: i64) -> Result<(i64, bool), Abort> {
+    a.skip(CAL);
+    let q = a.burn()?;
+    check_range(r, q, q < p)?;
+    let used = if q > p { q - p } else { (r.max - p) + (q - r.min) };
+    Ok((q, used > CAL))
 }
 
 /// Worker count that never pushes the process table into the reserve.
@@ -494,8 +542,8 @@ impl Drop for Workers {
     }
 }
 
-fn worker(r: Range, t: i64, main: libc::pid_t) -> i32 {
-    let mut a = Fork { stop: &STOP, parent: Some(main) };
+fn worker(r: Range, t: i64, main: libc::pid_t, skip_max: i64) -> i32 {
+    let mut a = Fork { stop: &STOP, parent: Some(main), skip_max };
     let res = a.burn().and_then(|q| {
         check_range(r, q, false)?;
         run(&mut a, r, &STOP, q, t, MARGIN)
@@ -589,7 +637,7 @@ fn real_main() -> i32 {
 
 /// Probe, bulk phase with `n` workers, serial phase. Returns the last PID allocated.
 fn drive(r: Range, t: i64, n: i64) -> Result<i64, Abort> {
-    let mut a = Fork { stop: &STOP, parent: None };
+    let mut a = Fork { stop: &STOP, parent: None, skip_max: 0 };
     // SAFETY: trivial getter. Taken before forking so a worker can't miss an early death.
     let me = unsafe { libc::getpid() };
     let mut p = a.burn()?;
@@ -598,6 +646,13 @@ fn drive(r: Range, t: i64, n: i64) -> Result<i64, Abort> {
     if remaining(r, p, t, p > t) > PROBE_SPAN {
         p = probe(&mut a, r, &STOP, p)?;
     }
+    // Same rule for calibration, which costs about CAL PIDs. Short jumps don't need the speed.
+    let mut fast = false;
+    if remaining(r, p, t, p > t) > 4 * CAL {
+        a.skip_max = CAL;
+        (p, fast) = calibrate(&mut a, r, p)?;
+    }
+    a.skip_max = if fast { SKIP_MAIN } else { 0 };
 
     if n > 0 && remaining(r, p, t, p > t) > MARGIN {
         let mut workers = Workers { pids: Vec::with_capacity(n as usize) };
@@ -609,7 +664,9 @@ fn drive(r: Range, t: i64, n: i64) -> Result<i64, Abort> {
             // so the parent's Workers guard is never dropped in the child.
             let c = unsafe { libc::fork() };
             if c == 0 {
-                let code = worker(r, t, me);
+                // All workers' blind batches together stay inside half of MARGIN, so the bulk phase
+                // cannot run past the target even if every worker is mid-batch at the stopping point.
+                let code = worker(r, t, me, if fast { MARGIN / (2 * n) } else { 0 });
                 unsafe { libc::_exit(code) }
             }
             if c < 0 {
@@ -652,6 +709,8 @@ mod tests {
         last: i64,
         used: HashSet<i64>,
         burns: u64,
+        skipped: i64,
+        blind_works: bool, // false: a kernel where the blind burn consumes no PID
         fail_at: Option<u64>,
         change_max_at: Option<(u64, i64)>,
         random: Option<u64>, // LCG state: randomized allocation
@@ -661,7 +720,7 @@ mod tests {
 
     impl Sim {
         fn new(k: Range, last: i64) -> Self {
-            Sim { k, last, used: HashSet::new(), burns: 0, fail_at: None, change_max_at: None, random: None, steal_every: None, stuck: false }
+            Sim { k, last, used: HashSet::new(), burns: 0, skipped: 0, blind_works: true, fail_at: None, change_max_at: None, random: None, steal_every: None, stuck: false }
         }
         fn step(&mut self) -> i64 {
             for _ in 0..=(self.k.max - self.k.min) {
@@ -679,6 +738,15 @@ mod tests {
     }
 
     impl Alloc for Sim {
+        fn skip(&mut self, n: i64) {
+            if self.blind_works && !self.stuck && self.random.is_none() {
+                for _ in 0..n {
+                    self.step();
+                }
+                self.skipped += n;
+            }
+        }
+
         fn burn(&mut self) -> Result<i64, Abort> {
             self.burns += 1;
             assert!(self.burns < 10_000_000, "sim: runaway loop");
@@ -713,7 +781,12 @@ mod tests {
         let stop = AtomicBool::new(false);
         let p = sim.burn()?;
         check_range(assumed, p, false)?;
-        let p = if remaining(assumed, p, t, p > t) > PROBE_SPAN { probe(sim, assumed, &stop, p)? } else { p };
+        let mut p = if remaining(assumed, p, t, p > t) > PROBE_SPAN { probe(sim, assumed, &stop, p)? } else { p };
+        if remaining(assumed, p, t, p > t) > 4 * CAL {
+            let fast;
+            (p, fast) = calibrate(sim, assumed, p)?;
+            sim.blind_works &= fast;
+        }
         run(sim, assumed, &stop, p, t, 0)
     }
 
@@ -754,6 +827,15 @@ mod tests {
     }
 
     #[test]
+    fn blind_burns_that_consume_nothing_fall_back_to_forks() {
+        let mut s = Sim::new(XNU, 1000);
+        s.blind_works = false;
+        assert_eq!(go(&mut s, XNU, 9000), Ok(9000));
+        assert_eq!(s.skipped, 0);
+        assert!(s.burns >= 8000);
+    }
+
+    #[test]
     fn target_equal_to_next_pid() {
         // last=499, first burn gives 500 == target: no lap
         assert_eq!(go(&mut Sim::new(LINUX, 499), LINUX, 500), Ok(500));
@@ -763,7 +845,8 @@ mod tests {
     fn target_just_behind_current_needs_full_lap() {
         let mut s = Sim::new(LINUX, 1000);
         assert_eq!(go(&mut s, LINUX, 1000), Ok(1000));
-        assert!(s.burns as i64 > LINUX.max - LINUX.min - 1000);
+        assert!(s.burns as i64 + s.skipped > LINUX.max - LINUX.min - 1000);
+        assert!(s.burns < 2000, "blind burns should do most of the lap, forks {}", s.burns);
     }
 
     #[test]
@@ -775,6 +858,9 @@ mod tests {
     #[test]
     fn kernel_max_smaller_than_assumed_aborts() {
         let mut s = Sim::new(Range { min: 100, max: 50_000 }, 40_000);
+        assert!(matches!(go(&mut s, XNU, 60_000), Err(Abort::WrappedEarly { .. })));
+        s = Sim::new(Range { min: 100, max: 50_000 }, 40_000);
+        s.blind_works = false; // fork-only fallback still pinpoints the wrap
         assert_eq!(go(&mut s, XNU, 60_000), Err(Abort::WrappedEarly { at: 49_999 }));
     }
 
@@ -787,11 +873,11 @@ mod tests {
     #[test]
     fn range_change_mid_run_aborts() {
         let mut s = Sim::new(LINUX, 20_000);
-        s.change_max_at = Some((100, 40_000));
+        s.change_max_at = Some((12, 40_000)); // early: blind burns make a lap only a few dozen forks long
         assert!(matches!(go(&mut s, LINUX, 500), Err(Abort::OutOfRange { pid: 32768 })));
         let mut s = Sim::new(Range { min: 300, max: 40_000 }, 1000);
-        s.change_max_at = Some((100, 33_000));
-        assert_eq!(go(&mut s, Range { min: 300, max: 40_000 }, 36_000), Err(Abort::WrappedEarly { at: 32_999 }));
+        s.change_max_at = Some((12, 33_000));
+        assert!(matches!(go(&mut s, Range { min: 300, max: 40_000 }, 36_000), Err(Abort::WrappedEarly { .. })));
     }
 
     #[test]
