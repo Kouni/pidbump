@@ -2,6 +2,11 @@
 
 Each release's notes on GitHub are the matching section of this file.
 
+## [Unreleased]
+
+### Changed
+- **Project housekeeping.** Issue forms, a pull request template, `CONTRIBUTING.md`, `SECURITY.md`, a code of conduct, and a README that admits what this tool is for. CI now also runs on pull requests, with a read-only token. The program itself is unchanged.
+
 ## [0.3.1] - 2026-12-13
 
 Security hardening after a full review of the source. The way PIDs are burned, the command line and the exit codes are the same as in 0.3.0.

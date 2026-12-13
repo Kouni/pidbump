@@ -2,6 +2,7 @@ name: ci
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -16,14 +17,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      # repo uses SHA-256 objects, which actions/checkout@v4 cannot fetch
-      # The token is given to this step only and removed from .git/config before anything is built or run.
-      - env:
-          TOKEN: ${{ github.token }}
-        run: |
-          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" .
-          git remote set-url origin "https://github.com/$GITHUB_REPOSITORY"
-          ! grep -q x-access-token .git/config
+      # repo uses SHA-256 objects, which actions/checkout@v4 cannot fetch.
+      # Public repo, so no token: nothing a pull request builds or runs can read one.
+      # GITHUB_REF is refs/heads/main on a push and refs/pull/N/merge on a pull request.
+      - run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
       - run: uname -a && uname -m && rustc --version && bash --version | head -1
       # default pid_max is 4194304: a full lap cannot finish inside the tool's time budget
       - if: runner.os == 'Linux'

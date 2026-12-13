@@ -4,6 +4,10 @@ version = "0.3.1"
 edition = "2021"
 rust-version = "1.77"
 description = "Advance the PID counter until the last allocated PID equals a target (macOS ARM64 first)"
+repository = "https://github.com/Kouni/pidbump"
+readme = "README.md"
+keywords = ["pid", "macos", "process", "cli"]
+categories = ["command-line-utilities"]
 
 [dependencies]
 libc = "0.2"

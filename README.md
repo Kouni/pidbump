@@ -1,11 +1,33 @@
 # pidbump
 
-Advance the PID counter until the **last allocated PID equals TARGET**, then stop. Built for macOS on Apple Silicon (arm64); Linux is supported for testing.
+[![ci](https://github.com/Kouni/pidbump/actions/workflows/ci.yml/badge.svg)](https://github.com/Kouni/pidbump/actions/workflows/ci.yml)
+
+**For people who looked at `ps`, saw their shell was PID 48213, and felt a little sad about it.**
+
+pidbump advances the kernel's PID counter until the **last allocated PID equals TARGET**, then stops. Whatever you start next gets the first free PID after it. That is the whole tool. It has no config file, no plugins and no roadmap.
+
+Built for macOS on Apple Silicon (arm64). Linux is supported so the tests have somewhere to run.
 
 ```bash
 cargo build --release
-./target/release/pidbump 100      # next new process gets the first free PID after 100
+./target/release/pidbump 100      # the next new process gets the first free PID after 100
 ```
+
+Or take the prebuilt arm64 binary from [Releases](https://github.com/Kouni/pidbump/releases).
+
+## Why?
+
+There is no good reason. Nothing runs faster with a low PID. Nothing is more secure with a round one. But some of us straighten picture frames in other people's houses, and some of us want the next terminal to open as PID 101 after six weeks of uptime. If you needed that explained, this tool is not for you, and you are probably happier for it.
+
+What it costs: to reach a number behind the counter, the kernel has to go all the way around, so pidbump creates and destroys up to ~100,000 processes in a few seconds. Your fans may have an opinion.
+
+## Before you run it at work
+
+- **It is loud.** A lap is ~100,000 short-lived processes, most of them a `posix_spawn` that fails on purpose. Audit logs, EDR agents and process monitors will see every one. On a managed laptop, your security team may come and ask what you are doing, and "I wanted a tidy PID" is a hard sentence to say out loud.
+- **It needs no privileges.** Do not run it as root, and never make it setuid.
+- **It can miss.** If another process takes your target while pidbump is on its way, the kernel skips it and you get exit code 3. Nothing is broken; the universe just got there first.
+
+## Exit codes
 
 | Exit | Meaning |
 |---|---|
@@ -63,6 +85,24 @@ Developers on Linux can also run the macOS platform code against libc-signature 
 ```bash
 RUSTFLAGS="--cfg pidbump_fake_macos" CARGO_TARGET_DIR=target/fakemac cargo test
 ```
+
+## FAQ
+
+**Does a low PID make anything faster?** No.
+
+**Can I get PID 1?** No. That seat is taken, and on macOS allocation restarts at 100 after a wrap anyway.
+
+**Why did I get 103 and not 101?** pidbump sets the *last allocated* PID. The next process gets the first free one after it, and 101 and 102 were busy. Also, your shell runs things when it starts.
+
+**It printed `overshoot`. Do I run it again?** You can. It costs almost a full lap (see Speed). It never does this by itself.
+
+**Is this a security tool?** No. Anything that trusts a PID to be unpredictable was already in trouble.
+
+**Windows?** No.
+
+## Contributing
+
+Bug reports and small fixes are welcome; start with [CONTRIBUTING.md](CONTRIBUTING.md). Security problems go through [private reporting](SECURITY.md), not public issues. Issues and pull requests may get a first reply from an AI assistant; a human decides what is merged and released.
 
 ## Changes
 

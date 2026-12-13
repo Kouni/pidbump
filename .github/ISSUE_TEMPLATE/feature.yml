@@ -1,0 +1,43 @@
+name: Feature request
+description: Something pidbump should do, or do differently.
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        pidbump does one small, slightly ridiculous thing, and it intends to keep doing exactly one. Requests that make it more exact, safer or faster are very welcome. Requests that make it a process manager will be read with interest and then declined.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and where does pidbump get in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+      description: Command line, output and exit code you would like to see.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform this is about
+      options:
+        - macOS
+        - Linux
+        - both
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
