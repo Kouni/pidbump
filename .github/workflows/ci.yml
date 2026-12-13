@@ -17,16 +17,22 @@ jobs:
     timeout-minutes: 20
     steps:
       # repo uses SHA-256 objects, which actions/checkout@v4 cannot fetch
-      - run: git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" .
+      # The token is given to this step only and removed from .git/config before anything is built or run.
+      - env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" .
+          git remote set-url origin "https://github.com/$GITHUB_REPOSITORY"
+          ! grep -q x-access-token .git/config
       - run: uname -a && uname -m && rustc --version && bash --version | head -1
       # default pid_max is 4194304: a full lap cannot finish inside the tool's time budget
       - if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.pid_max=32768
-      - run: cargo build --release
-      - run: cargo test
+      - run: cargo build --release --locked
+      - run: cargo test --locked
       # the fake only exists to type-check the macOS path on Linux; real macOS uses the real one
       - if: runner.os == 'Linux'
-        run: RUSTFLAGS="--cfg pidbump_fake_macos" CARGO_TARGET_DIR=target/fakemac cargo test
+        run: RUSTFLAGS="--cfg pidbump_fake_macos" CARGO_TARGET_DIR=target/fakemac cargo test --locked
       # if: always() so one failing stage does not hide the results of the others
       - if: always()
         run: tests/integration.sh target/release/pidbump

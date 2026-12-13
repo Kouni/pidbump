@@ -519,10 +519,16 @@ fn in_use(t: i64) -> bool {
 /// One run per user at a time: two runs would fight over the same counter.
 fn take_lock() -> Result<std::fs::File, String> {
     use std::os::fd::AsRawFd;
-    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     // SAFETY: trivial getter.
     let uid = unsafe { libc::getuid() };
-    let path = std::env::temp_dir().join(format!("pidbump-{uid}.lock"));
+    // /tmp is shared on Linux: prefer the per-user runtime directory, but only if it really is ours
+    // (it is inherited unchanged through sudo/runuser). macOS's TMPDIR is already per-user.
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(std::path::PathBuf::from)
+        .filter(|d| d.is_absolute() && std::fs::metadata(d).is_ok_and(|m| m.is_dir() && m.uid() == uid))
+        .unwrap_or_else(std::env::temp_dir);
+    let path = dir.join(format!("pidbump-{uid}.lock"));
     let f = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -532,6 +538,10 @@ fn take_lock() -> Result<std::fs::File, String> {
         .custom_flags(libc::O_NOFOLLOW)
         .open(&path)
         .map_err(|e| format!("cannot open lock file {}: {e}", path.display()))?;
+    // In a shared directory another user could have planted the file to hold the lock against us.
+    if !f.metadata().is_ok_and(|m| m.is_file() && m.uid() == uid) {
+        return Err(format!("lock file {} is not a regular file owned by this user, refusing", path.display()));
+    }
     // SAFETY: valid fd; released by the kernel on exit or crash.
     if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         return Err("another pidbump is already running for this user".into());

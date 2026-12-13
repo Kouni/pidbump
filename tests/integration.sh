@@ -18,8 +18,14 @@ case $BIN in /*) ;; *) BIN=$PWD/$BIN ;; esac
 NAME=$(basename "$BIN")
 OS=$(uname -s)
 PASS=0 FAIL=0 SKIP=0
-OUT=$(mktemp -t pidbump-test.XXXXXX)
-trap 'rm -f "$OUT"' EXIT
+# Private directory: no fixed or guessable file names in a shared /tmp, even when run as root.
+TMPD=$(mktemp -d -t pidbump-test.XXXXXX) || exit 2
+OUT=$TMPD/out LDIR="" ORIG=""
+cleanup() {
+    [ -n "$ORIG" ] && echo "$ORIG" >/proc/sys/kernel/pid_max   # --kernel test interrupted mid-way
+    rm -rf "$TMPD" ${LDIR:+"$LDIR"}
+}
+trap cleanup EXIT
 
 if [ "$OS" = Darwin ]; then MIN=100 MAX=99998; else MIN=300 MAX=$(( $(cat /proc/sys/kernel/pid_max) - 1 )); fi
 
@@ -190,8 +196,9 @@ if [ "$(id -u)" = 0 ]; then
         skip "ulimit tests" "run as a normal user"
         LIM=""
     else
-        cp "$BIN" /tmp/pidbump-under-test && chmod 755 /tmp/pidbump-under-test
-        LIM="runuser -u nobody -- bash -c" LBIN=/tmp/pidbump-under-test LMINE=0
+        # its own directory, readable by nobody; same file name so leftover checks still see it
+        LDIR=$(mktemp -d -t pidbump-test.XXXXXX) && chmod 755 "$LDIR" && cp "$BIN" "$LDIR/$NAME" && chmod 755 "$LDIR/$NAME"
+        LIM="runuser -u nobody -- bash -c" LBIN=$LDIR/$NAME LMINE=0
     fi
 else
     PSALL=-ax; [ "$OS" = Linux ] && PSALL=-eL   # RLIMIT_NPROC counts threads on Linux
@@ -203,7 +210,6 @@ if [ -n "$LIM" ]; then
     result "ulimit leaves < reserve: refused" 1 $? "nearly full"
     exact 'ahead 4000' '$LIM "ulimit -u $((LMINE + 64 + 30)); exec $LBIN $T" >"$OUT" 2>&1'
     result "ulimit tight: fewer workers, still exact" 0 $R "ok: last pid=$T"
-    rm -f /tmp/pidbump-under-test
 fi
 
 # --- 8. kernel range changes mid-run (Linux, root, --kernel) ---
@@ -225,6 +231,7 @@ if [ $KERNEL = 1 ] && [ "$OS" = Linux ] && [ -w /proc/sys/kernel/pid_max ]; then
     if [ $R = 0 ]; then skip "pid_max lowered mid-run" "run finished before the change"
     else result "pid_max lowered mid-run: abort" 2 $R "wrapped after pid"; fi
     [ "$(cat /proc/sys/kernel/pid_max)" = "$ORIG" ] || echo "WARNING: pid_max not restored"
+    ORIG=""
 else
     skip "kernel range change" "Linux + root + --kernel only"
 fi

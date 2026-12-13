@@ -14,12 +14,17 @@ jobs:
   macos-arm64:
     runs-on: macos-latest
     timeout-minutes: 20
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
-      # repo uses SHA-256 objects, which actions/checkout@v4 cannot fetch
-      - run: git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" .
+      # repo uses SHA-256 objects, which actions/checkout@v4 cannot fetch.
+      # The write token is given to the clone and publish steps only: build scripts and tests never see it.
+      - env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" .
+          git remote set-url origin "https://github.com/$GITHUB_REPOSITORY"
+          ! grep -q x-access-token .git/config
+      - name: manual runs release main only
+        run: '[ "$GITHUB_REF_TYPE" = tag ] || test "$GITHUB_REF_NAME" = main'
       - name: version from Cargo.toml; a pushed tag must match it
         run: |
           TAG="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
@@ -37,6 +42,9 @@ jobs:
           shasum -a 256 "$A.tar.gz" > "$A.tar.gz.sha256"
           file "$A/pidbump"; cat "$A.tar.gz.sha256"
       - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           gh release create "$TAG" pidbump-"$TAG"-aarch64-apple-darwin.tar.gz* --target "$GITHUB_SHA" --title "pidbump $TAG" --notes "macOS arm64 (Apple Silicon) binary, built and tested on GitHub's macos-latest runner. Usage, exit codes and measured speed are in the README inside the archive.
 
