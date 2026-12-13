@@ -13,6 +13,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest]  # macos-14 image is retired; latest is still Apple Silicon
+        try: [1]
+        include:   # TEMPORARY timing/stability sampling
+          - { os: macos-latest, try: 2 }
+          - { os: macos-latest, try: 3 }
+          - { os: macos-latest, try: 4 }
+          - { os: macos-latest, try: 5 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -31,4 +37,4 @@ jobs:
       - if: always()
         run: tests/integration.sh target/release/pidbump
       - if: always()
-        run: tests/integration.sh target/release/pidbump --full
+        run: for i in 1 2 3; do tests/integration.sh target/release/pidbump --full || rc=1; done; exit ${rc:-0}
