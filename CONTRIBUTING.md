@@ -47,14 +47,14 @@ Things that will surprise you once:
 - **`--full` really does lap the PID counter.** On Linux with the default `pid_max` of 4194304 it is skipped; set `kernel.pid_max=32768` first if you want it (CI does).
 - **Run the integration suite as a normal user**, not root, so the `ulimit` scenarios are exercised.
 - **The repository uses SHA-256 git objects.** Use a recent git. `actions/checkout@v4` cannot fetch it, which is why the workflows fetch by hand.
-- **No Mac?** Neither has the maintainer. CI runs every push and pull request on macOS arm64 and Linux.
+- **No Mac?** Neither has the maintainer. CI runs every push to `main` and every pull request on macOS arm64 and Linux.
 
 ## Pull requests
 
 - One change per pull request, and keep it small.
 - A bug fix comes with a test that fails without the fix. New logic comes with a test.
 - No new dependencies. `libc` is the only one, and that is on purpose.
-- No `unwrap`, `expect`, `panic!` or indexing on runtime paths; clippy enforces it. Every `unsafe` block has a `// SAFETY:` comment.
+- No `unwrap`, `expect`, `panic!` or indexing on runtime paths; clippy enforces it. Every new `unsafe` block has a `// SAFETY:` comment.
 - Add a line under `## [Unreleased]` in `CHANGELOG.md` if a user could notice the change. Release notes are generated from that file.
 - Leave the version in `Cargo.toml` alone. The maintainer bumps it at release time.
 - If you change how PIDs are burned or counted, say what you measured and where. "Faster on my machine" needs a number and a machine.
