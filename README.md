@@ -63,3 +63,7 @@ Developers on Linux can also run the macOS platform code against libc-signature 
 ```bash
 RUSTFLAGS="--cfg pidbump_fake_macos" CARGO_TARGET_DIR=target/fakemac cargo test
 ```
+
+## Changes
+
+See [CHANGELOG.md](CHANGELOG.md).

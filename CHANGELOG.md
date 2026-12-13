@@ -1,0 +1,40 @@
+# Changelog
+
+Each release's notes on GitHub are the matching section of this file.
+
+## [0.3.1] - 2026-12-13
+
+Security hardening after a full review of the source. The way PIDs are burned, the command line and the exit codes are the same as in 0.3.0.
+
+### Fixed
+- **Lock file could be planted by another user.** pidbump now refuses to start unless its lock file (`$TMPDIR/pidbump-<uid>.lock`) is a regular file owned by the user running it, and says so. Before, a file placed there by someone else was opened and locked without a check. On macOS `$TMPDIR` is private to each user, so this mostly concerns Linux, where `/tmp` is shared.
+
+### Changed
+- **Release builds.** The token that can publish a release is now given only to the two workflow steps that need it and is removed from the checkout before anything is compiled or run. Manual releases are accepted from `main` only. CI builds with `--locked`, like the release build.
+- **Test suite.** It keeps its files in a private temporary directory instead of fixed names in `/tmp`, puts `pid_max` back however the `--kernel` test ends, and prints where a run landed when it has to retry one.
+
+### Known limits
+- A lock file planted by another user in a shared `/tmp` still stops pidbump from starting; it is now refused with a clear message instead of being used.
+- The binary is not signed with an Apple Developer ID and is not notarized.
+
+## [0.3.0] - 2026-12-13
+
+First release, and the first version built and tested on Apple Silicon (macOS 26, arm64). Changes are relative to the 0.2.0 prototype, which was only ever run on Linux.
+
+### Changed
+- **Renamed from pidjump to pidbump.** The binary, the lock file (`pidbump-<uid>.lock`) and the test-only build flag (`pidbump_fake_macos`) all carry the new name.
+- **Overshoot now exits 3.** It used to share exit code 1 with refusals. 1 now always means "refused before starting, the PID counter was not touched"; 3 means "the counter moved, but another process took the target first". Scripts that treated 1 as overshoot need updating.
+- **About four times faster.** The bulk phase burns PIDs with `posix_spawn` calls that fail at exec instead of with forks. A start-up check confirms this consumes PIDs on the running kernel and falls back to forks if it does not. Position is still read only from real forks, and the last 64 PIDs before the target and before the wrap are done one fork at a time, so the run lands exactly as before. Measured on GitHub's macOS arm64 runners, a full lap of 99,899 PIDs took 2.0-18.0 s (median 6.3 s, 52 laps) depending on how busy the VM was; with forks alone the same laps would take about 11-38 s.
+
+### Fixed
+- **Workers kept running after the main process was killed.** After `kill -9` on the main process, its workers went on forking for several seconds and held the lock, so the next run was refused. Each worker now checks before every fork that the main process is still alive, and stops at once if it is not.
+- **Test suite on macOS.** It picked targets that were in use by other users' processes, miscounted threads against the process limit on Linux, and treated an honest overshoot as a failure. None of these were defects in pidbump itself.
+
+### Added
+- Documentation of what happens when the target PID is taken after the run has started: pidbump stops on the next PID, reports the overshoot and never laps again by itself.
+- A release build for macOS arm64 with a SHA-256 checksum.
+
+### Known limits
+- A full lap in under 5 s is not guaranteed: it needs about 20,000 PIDs per second, which shared VMs often do not deliver. Real hardware was not measured.
+- On Linux with the default `pid_max` of 4194304, a full lap usually does not fit in the 60 s timeout.
+- The binary is not signed with an Apple Developer ID and is not notarized.

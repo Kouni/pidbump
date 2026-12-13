@@ -1,0 +1,33 @@
+name: release-notes
+# Rewrites the notes of every existing release from its CHANGELOG.md section. Files are not touched.
+# Actions tab -> release-notes -> Run workflow (on main).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # edit release notes
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REF_NAME" = main
+          git clone --depth 1 --branch main "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" .
+          git remote set-url origin "https://github.com/$GITHUB_REPOSITORY"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for v in $(sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' CHANGELOG.md); do
+            if gh release view "v$v" >/dev/null 2>&1; then
+              .github/notes.sh "$v" > notes.md
+              gh release edit "v$v" --notes-file notes.md
+              echo "updated v$v ($(wc -l < notes.md) lines)"
+            else
+              echo "v$v: no such release, skipped"
+            fi
+          done

@@ -46,6 +46,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$TAG" pidbump-"$TAG"-aarch64-apple-darwin.tar.gz* --target "$GITHUB_SHA" --title "pidbump $TAG" --notes "macOS arm64 (Apple Silicon) binary, built and tested on GitHub's macos-latest runner. Usage, exit codes and measured speed are in the README inside the archive.
-
-          If you download it with a browser, macOS quarantines it; clear that with: xattr -d com.apple.quarantine pidbump"
+          # no CHANGELOG.md section for this version, no release
+          .github/notes.sh "${TAG#v}" > notes.md
+          gh release create "$TAG" pidbump-"$TAG"-aarch64-apple-darwin.tar.gz* --target "$GITHUB_SHA" --title "pidbump $TAG" --notes-file notes.md
