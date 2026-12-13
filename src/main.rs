@@ -737,6 +737,22 @@ mod tests {
     }
 
     #[test]
+    fn target_taken_mid_run_is_an_overshoot_not_another_lap() {
+        // The in-use precheck runs once at start. If another process takes the target afterwards,
+        // the kernel skips it: we must stop on the very next pid and report it, not lap again.
+        let mut s = Sim::new(XNU, 4000);
+        s.used.insert(5000);
+        assert_eq!(go(&mut s, XNU, 5000), Ok(5001));
+        assert!(s.burns < 1100, "burns {}", s.burns);
+
+        // same right after the wrap, where the target is the first pid of the range
+        let mut s = Sim::new(XNU, 99_000);
+        s.used.insert(100);
+        assert_eq!(go(&mut s, XNU, 100), Ok(101));
+        assert!(s.burns < 1100, "burns {}", s.burns);
+    }
+
+    #[test]
     fn target_equal_to_next_pid() {
         // last=499, first burn gives 500 == target: no lap
         assert_eq!(go(&mut Sim::new(LINUX, 499), LINUX, 500), Ok(500));

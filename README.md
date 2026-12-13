@@ -25,6 +25,7 @@ cargo build --release
 
 - **Process table.** Free slots are computed from `kern.maxproc`, `RLIMIT_NPROC` and the live process count. 64 slots are always left free, and the worker count shrinks to fit. Peak usage is `2 × workers + 2` processes.
 - **fork `EAGAIN`.** Backs off 5 ms per retry and gives up cleanly after 200 tries.
+- **Target taken mid-run.** The in-use check runs once, before starting. If another process takes the target PID afterwards, the kernel skips it; pidbump stops on the next PID, prints `overshoot: last pid=N` and exits 1. It never laps again by itself: re-running costs a full lap (about 15 s on macOS).
 - **Child processes.** Every child is reaped, so no zombies are left behind. Workers are owned by a guard that stops and reaps them on any exit path.
 - **Signals.** SIGINT, SIGTERM, SIGHUP and the 60 s SIGALRM timeout each set a flag. The workers are then stopped and reaped. Only unreaped children are signalled, so a recycled PID can never be hit.
 - **SIGKILL.** It can't be caught. Each worker checks before every fork that the main process is still its parent, so orphaned workers stop at once and the lock is released.
