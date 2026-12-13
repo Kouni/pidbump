@@ -1,0 +1,37 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write   # create the release
+
+jobs:
+  macos-arm64:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      # repo uses SHA-256 objects, which actions/checkout@v4 cannot fetch
+      - run: git clone --depth 1 --branch "$TAG" "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" .
+      - name: tag must match Cargo.toml
+        run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" = "$TAG"
+      - run: test "$(uname -m)" = arm64
+      - run: cargo build --release --locked
+      - run: cargo test --locked
+      - run: tests/integration.sh target/release/pidbump
+      - name: package
+        run: |
+          A="pidbump-$TAG-aarch64-apple-darwin"
+          mkdir "$A" && cp target/release/pidbump README.md "$A/"
+          tar -czf "$A.tar.gz" "$A"
+          shasum -a 256 "$A.tar.gz" > "$A.tar.gz.sha256"
+          file "$A/pidbump"; cat "$A.tar.gz.sha256"
+      - name: publish
+        run: |
+          gh release create "$TAG" pidbump-"$TAG"-aarch64-apple-darwin.tar.gz* --verify-tag --title "pidbump $TAG" --notes "macOS arm64 (Apple Silicon) binary, built and tested on GitHub's macos-latest runner. Usage, exit codes and measured speed are in the README inside the archive.
+
+          If you download it with a browser, macOS quarantines it; clear that with: xattr -d com.apple.quarantine pidbump"
