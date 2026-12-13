@@ -44,6 +44,11 @@ zombies() { # zombies of ours only (pidbump and its children share the name); ot
     ps -axo stat=,comm= | awk -v n="$NAME" '{ c = $2; sub(".*/", "", c) } $1 ~ /^Z/ && c == n' | wc -l | tr -d ' '
 }
 ZBASE=$(zombies)
+# where pidbump keeps its lock: std::env::temp_dir()
+LOCKD=${TMPDIR:-}
+[ -z "$LOCKD" ] && [ "$OS" = Darwin ] && LOCKD=$(getconf DARWIN_USER_TEMP_DIR)
+LOCK=${LOCKD:-/tmp}; LOCK=${LOCK%/}/pidbump-$(id -u).lock
+nolock() { [ -e "$LOCK" ] && R=98; }   # a finished run must not leave its lock file behind
 
 settle() { # wait up to 5 s for every pidbump process to disappear
     local i=0
@@ -154,6 +159,7 @@ sigtest() { # name signal target-scope(main|all)
 }
 sigtest "SIGINT to every process (Ctrl-C)" INT all
 sigtest "SIGTERM to main" TERM main
+R=0; nolock; : >"$OUT"; result "lock file removed after SIGTERM" 0 $R
 sigtest "SIGHUP to main (terminal closed)" HUP main
 sigtest "SIGALRM to main (timeout path)" ALRM main
 
@@ -165,7 +171,10 @@ if wait_running; then
     kill -KILL $M; wait $M 2>/dev/null
     : >"$OUT"
     result "SIGKILL to main: orphaned workers exit by themselves" 0 0
-    exact 'ahead 300' 'run "$T"'; result "lock released after SIGKILL" 0 $R "ok"
+    R=0; [ -f "$LOCK" ] || R=97; : >"$OUT"; result "SIGKILL leaves the lock file (nothing could clean up)" 0 $R
+    exact 'ahead 300' 'run "$T"'; nolock; result "leftover lock file is reused, then removed" 0 $R "ok"
+    echo 999999999 >"$LOCK"   # stale content from a run that no longer exists
+    exact 'ahead 300' 'run "$T"'; nolock; result "stale pid in an unlocked file is ignored" 0 $R "ok"
 else
     wait $M; skip "SIGKILL to main" "run finished before workers were seen"
 fi
@@ -182,9 +191,11 @@ T=$(ahead 30000)
 A=$!
 if wait_running; then
     T2=$(ahead 300); run "$T2"; R=$?
+    [ -f "$LOCK" ] || R=97   # the refused run must not remove the holder's lock file
     kill -TERM $A; wait $A
-    grep -q "already running" "$OUT" || R=99
-    result "second concurrent run refused" 1 $R
+    grep -q "another pidbump (pid $A) is already running" "$OUT" || R=99
+    result "second concurrent run refused at once, names the holder" 1 $R
+    R=0; nolock; : >"$OUT"; result "lock file removed when the holder ends" 0 $R
 else
     wait $A; skip "concurrent run" "first run finished too early"
 fi

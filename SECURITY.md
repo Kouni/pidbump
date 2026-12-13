@@ -31,5 +31,5 @@ These are known and documented, not secrets:
 
 - The release binary is not signed with an Apple Developer ID and is not notarized. macOS will quarantine a downloaded copy.
 - The `.sha256` file is served from the same place as the archive. It detects a broken download, not a compromised release.
-- On systems with a shared temporary directory (Linux `/tmp`), another local user can create `pidbump-<uid>.lock` first. pidbump then refuses to start and says why. It does not use the file.
+- On systems with a shared temporary directory (Linux `/tmp`), another local user can create `pidbump-<uid>.lock` first. pidbump then refuses to start and says why. It does not use the file. Because pidbump removes its lock file when a run ends, the name is free between runs.
 - A run creates around 100,000 short-lived processes. Process auditing and endpoint security tools will record all of them.

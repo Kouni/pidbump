@@ -527,8 +527,32 @@ fn in_use(t: i64) -> bool {
     })
 }
 
+/// The lock on one run per user. Dropping it removes the lock file while the lock is still held.
+/// Only the main process may drop it: every forked child leaves through `_exit`, which runs no
+/// destructors, so a child can never remove the file its parent is still using.
+struct Lock {
+    _f: std::fs::File,
+    path: std::path::PathBuf,
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // Unlink first, close (and so unlock) after: `_f` is dropped when this returns.
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// How often to retry when the previous holder removed the file between our open and our lock.
+const LOCK_TRIES: u32 = 8;
+
 /// One run per user at a time: two runs would fight over the same counter.
-fn take_lock() -> Result<std::fs::File, String> {
+///
+/// The lock is a kernel `flock`, not the file's existence: it dies with its holder, so a file left
+/// behind by a killed run is not stale, it is just an unlocked file that the next run reuses. There
+/// is nothing to time out and nothing to break. A second run never waits: it is refused at once and
+/// told who holds the lock, which the holder gives up within `TIMEOUT_SECS` at the latest.
+fn take_lock() -> Result<Lock, String> {
+    use std::io::{Read, Write};
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     // SAFETY: trivial getter.
@@ -536,24 +560,46 @@ fn take_lock() -> Result<std::fs::File, String> {
     // One fixed place per user. Choosing between directories by environment would let two runs of
     // the same user (say a login shell and a cron job) lock different files and both start.
     let path = std::env::temp_dir().join(format!("pidbump-{uid}.lock"));
-    let f = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(&path)
-        .map_err(|e| format!("cannot open lock file {}: {e}", path.display()))?;
-    // In a shared directory another user could have planted the file to hold the lock against us.
-    if !f.metadata().is_ok_and(|m| m.is_file() && m.uid() == uid) {
-        return Err(format!("lock file {} is not a regular file owned by this user, refusing", path.display()));
+    for _ in 0..LOCK_TRIES {
+        let mut f = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(&path)
+            .map_err(|e| format!("cannot open lock file {}: {e}", path.display()))?;
+        // In a shared directory another user could have planted the file to hold the lock against us.
+        let Some(mine) = f.metadata().ok().filter(|m| m.is_file() && m.uid() == uid) else {
+            return Err(format!("lock file {} is not a regular file owned by this user, refusing", path.display()));
+        };
+        // SAFETY: valid fd; released by the kernel on exit or crash.
+        if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            // The holder wrote its pid into the file; it is only shown, never acted on.
+            let mut who = String::new();
+            let _ = (&f).take(16).read_to_string(&mut who);
+            let who = who.trim();
+            return Err(if !who.is_empty() && who.bytes().all(|b| b.is_ascii_digit()) {
+                format!("another pidbump (pid {who}) is already running for this user")
+            } else {
+                "another pidbump is already running for this user".into()
+            });
+        }
+        // The previous holder removes the file just before it unlocks. If we had it open by then, we
+        // now hold a lock on a file that no longer has a name, and a third run could create and lock
+        // a new one. So the name must still lead to the file we locked; otherwise start over.
+        // (Same check as FreeBSD's flopen(3).)
+        let same = std::fs::symlink_metadata(&path).is_ok_and(|m| m.dev() == mine.dev() && m.ino() == mine.ino());
+        if !same {
+            continue;
+        }
+        // SAFETY: trivial getter.
+        let pid = unsafe { libc::getpid() };
+        let _ = f.set_len(0).and_then(|()| f.write_all(pid.to_string().as_bytes()));
+        return Ok(Lock { _f: f, path });
     }
-    // SAFETY: valid fd; released by the kernel on exit or crash.
-    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        return Err("another pidbump is already running for this user".into());
-    }
-    Ok(f)
+    Err(format!("lock file {} keeps changing, refusing", path.display()))
 }
 
 /// Owns the bulk-phase workers. Dropping it always stops and reaps every one of them.

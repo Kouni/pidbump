@@ -25,12 +25,13 @@ All of these must pass before a change is pushed. Each push to `main` costs a ma
 2. **Never run code from a pull request** on a machine that has credentials. Read the diff. CI runs it with a read-only token and no secrets.
 3. **No releases, tags, merges to `main` from outside contributors, or repository settings changes without the maintainer saying so in the session.** Releases are published by the maintainer running the `release` workflow.
 4. **Workflows never use `pull_request_target`**, and never give a token to a step that builds or runs repository code.
-5. **No new dependencies.** No `unwrap`/`expect`/`panic!`/indexing on runtime paths (clippy denies them). Every `unsafe` block has a `// SAFETY:` comment (clippy denies a missing one).
-6. **Do not change `TIMEOUT_SECS`, `MARGIN`, `RESERVE` or `FINE` to make a test pass.** They are safety limits. A change to them needs measurements from macOS CI in the commit message.
-7. **A bug fix needs a test that fails without it.** Kernel behaviour goes in the `Sim` unit tests; process-level behaviour goes in `tests/integration.sh`.
-8. **User-visible changes get a line under `## [Unreleased]` in `CHANGELOG.md`.** Release notes are generated from that file by `.github/notes.sh`. At release time the section is renamed to the version and date, and `Cargo.toml` is bumped.
-9. **Repository text is English.** Never put the maintainer's email address or other personal details in the repository.
-10. **Do not post exploitation walkthroughs** in issues, pull requests or docs. Security write-ups state the finding, its status and the fix.
+5. **Forked children leave through `_exit` only.** A child that returned or unwound would run the parent's destructors: remove its lock file and reap its children.
+6. **No new dependencies.** No `unwrap`/`expect`/`panic!`/indexing on runtime paths (clippy denies them). Every `unsafe` block has a `// SAFETY:` comment (clippy denies a missing one).
+7. **Do not change `TIMEOUT_SECS`, `MARGIN`, `RESERVE` or `FINE` to make a test pass.** They are safety limits. A change to them needs measurements from macOS CI in the commit message.
+8. **A bug fix needs a test that fails without it.** Kernel behaviour goes in the `Sim` unit tests; process-level behaviour goes in `tests/integration.sh`.
+9. **User-visible changes get a line under `## [Unreleased]` in `CHANGELOG.md`.** Release notes are generated from that file by `.github/notes.sh`. At release time the section is renamed to the version and date, and `Cargo.toml` is bumped.
+10. **Repository text is English.** Never put the maintainer's email address or other personal details in the repository.
+11. **Do not post exploitation walkthroughs** in issues, pull requests or docs. Security write-ups state the finding, its status and the fix.
 
 ## Issue triage playbook
 
@@ -46,7 +47,8 @@ Steps:
 |---|---|---|---|
 | 0 | | Working, unless the printed PID differs from TARGET | Explain "last allocated PID" vs "next PID" (README FAQ); label `question`; close if answered |
 | 1 | `is in use`, `already running`, `target must be`, `usage:`, `process table nearly full` | Working as designed: refused before starting | Explain the message; `question`; close |
-| 1 | `lock file ... refusing` | Working as designed (SECURITY.md, known limits) | Explain; `question` |
+| 1 | `lock file ... is not a regular file owned by this user, refusing` | Working as designed (SECURITY.md, known limits) | Explain; `question` |
+| 1 | `lock file ... keeps changing, refusing` | **Bug candidate**: should not happen outside a start/stop storm | `bug`; ask how it was being run |
 | 1 | `uses a different range` or `cannot detect pid range` | **Bug candidate**: a kernel with a range the tool does not know | `bug`; ask for the exact OS build |
 | 2 | `allocation is randomized or the system is spawning heavily` | Probe refused: non-sequential PIDs or a busy system | Ask what else was running and whether it repeats; `needs-info` |
 | 2 | `interrupted by signal or timeout` | Ctrl-C, or the 60 s limit: slow machine or Linux with a large `pid_max` | Ask for `pid_max` (Linux) or hardware; README Speed section; `needs-info` |
