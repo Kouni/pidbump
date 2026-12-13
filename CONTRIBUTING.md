@@ -31,7 +31,7 @@ You need a stable Rust toolchain (1.77 or newer). Nothing else.
 ```bash
 cargo build --release --locked
 cargo test --locked
-cargo clippy --release                                 # must stay at 0 warnings
+cargo clippy --release --locked -- -D warnings         # CI runs this too
 tests/integration.sh target/release/pidbump            # real kernel, safe set
 tests/integration.sh target/release/pidbump --full     # + full laps: ~100,000 processes each
 ```
@@ -54,7 +54,7 @@ Things that will surprise you once:
 - One change per pull request, and keep it small.
 - A bug fix comes with a test that fails without the fix. New logic comes with a test.
 - No new dependencies. `libc` is the only one, and that is on purpose.
-- No `unwrap`, `expect`, `panic!` or indexing on runtime paths; clippy enforces it. Every new `unsafe` block has a `// SAFETY:` comment.
+- No `unwrap`, `expect`, `panic!` or indexing on runtime paths; clippy enforces it. Every `unsafe` block has a `// SAFETY:` comment saying why it is sound; clippy enforces that too.
 - Add a line under `## [Unreleased]` in `CHANGELOG.md` if a user could notice the change. Release notes are generated from that file.
 - Leave the version in `Cargo.toml` alone. The maintainer bumps it at release time.
 - If you change how PIDs are burned or counted, say what you measured and where. "Faster on my machine" needs a number and a machine.

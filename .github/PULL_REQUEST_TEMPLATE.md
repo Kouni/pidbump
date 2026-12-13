@@ -20,7 +20,7 @@
 - [ ] If this touches how PIDs are burned or counted: `tests/integration.sh target/release/pidbump --full` passes on macOS
 - [ ] New logic has a test; a bug fix has a test that fails without it
 - [ ] `CHANGELOG.md` has a line under `Unreleased` (not needed for docs, tests or CI only)
-- [ ] No new dependencies; every new `unsafe` block has a `// SAFETY:` comment
+- [ ] No new dependencies; every `unsafe` block has a `// SAFETY:` comment
 
 ## Tested on
 

@@ -15,6 +15,7 @@
     not(test),
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)
 )]
+#![deny(clippy::undocumented_unsafe_blocks)] // every unsafe block must say why it is sound
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 compile_error!("unsupported OS: PID allocation rules are only known for macOS (XNU) and Linux");
@@ -156,6 +157,8 @@ impl Alloc for Fork<'_> {
             // which is async-signal-safe. Not vfork: current XNU has no shared-address-space vfork.
             let p = unsafe { libc::fork() };
             if p == 0 {
+                // SAFETY: we are the forked child. _exit ends it at once without running destructors
+                // or flushing buffers the parent still owns, and never returns.
                 unsafe { libc::_exit(0) }
             }
             if p > 0 {
@@ -168,6 +171,7 @@ impl Alloc for Fork<'_> {
             }
             tries += 1;
             // Hit RLIMIT_NPROC / kern.maxproc: back off instead of hammering the proc table.
+            // SAFETY: a plain sleep; it takes no pointers and touches no memory.
             unsafe { libc::usleep(5000) };
         }
     }
@@ -292,6 +296,8 @@ mod sys {
         pub static SYSCTL: RefCell<Vec<(&'static str, i32)>> = const { RefCell::new(Vec::new()) };
     }
 
+    /// # Safety
+    /// `buf` must be NULL or point to at least `size` writable bytes, as for the real call.
     pub unsafe fn proc_listpids(t: u32, _info: u32, buf: *mut c_void, size: c_int) -> c_int {
         let list = if t == super::plat::PROC_ALL_PIDS { &ALL } else { &RUID };
         if buf.is_null() {
@@ -306,6 +312,8 @@ mod sys {
         })
     }
 
+    /// # Safety
+    /// The pointers must be valid for the sizes given, as for the real call.
     pub unsafe fn sysctlbyname(
         name: *const c_char,
         oldp: *mut c_void,
@@ -716,6 +724,8 @@ fn drive(r: Range, t: i64, n: i64) -> Result<i64, Abort> {
                 // All workers' blind batches together stay inside half of MARGIN, so the bulk phase
                 // cannot run past the target even if every worker is mid-batch at the stopping point.
                 let code = worker(r, t, me, if fast { MARGIN / (2 * n) } else { 0 }, a.live);
+                // SAFETY: we are the forked worker. _exit ends it without unwinding into the parent's
+                // frames or running its destructors (which would reap the parent's children), and never returns.
                 unsafe { libc::_exit(code) }
             }
             if c < 0 {

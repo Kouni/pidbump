@@ -30,6 +30,7 @@ jobs:
         run: sudo sysctl -w kernel.pid_max=32768
       - run: cargo build --release --locked
       - run: cargo test --locked
+      - run: cargo clippy --release --locked -- -D warnings
       # the fake only exists to type-check the macOS path on Linux; real macOS uses the real one
       - if: runner.os == 'Linux'
         run: RUSTFLAGS="--cfg pidbump_fake_macos" CARGO_TARGET_DIR=target/fakemac cargo test --locked

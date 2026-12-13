@@ -12,7 +12,7 @@ Instructions for Claude (or any AI agent) working in this repository: writing co
 cargo build --release --locked
 cargo test --locked
 RUSTFLAGS="--cfg pidbump_fake_macos" CARGO_TARGET_DIR=target/fakemac cargo test --locked   # Linux only
-cargo clippy --release                                   # 0 warnings
+cargo clippy --release --locked -- -D warnings           # CI runs this too
 tests/integration.sh target/release/pidbump              # as a normal user, not root
 tests/integration.sh target/release/pidbump --full       # full laps; Linux needs kernel.pid_max=32768
 ```
@@ -25,7 +25,7 @@ All of these must pass before a change is pushed. Each push to `main` costs a ma
 2. **Never run code from a pull request** on a machine that has credentials. Read the diff. CI runs it with a read-only token and no secrets.
 3. **No releases, tags, merges to `main` from outside contributors, or repository settings changes without the maintainer saying so in the session.** Releases are published by the maintainer running the `release` workflow.
 4. **Workflows never use `pull_request_target`**, and never give a token to a step that builds or runs repository code.
-5. **No new dependencies.** No `unwrap`/`expect`/`panic!`/indexing on runtime paths (clippy denies them). Every new `unsafe` block has a `// SAFETY:` comment.
+5. **No new dependencies.** No `unwrap`/`expect`/`panic!`/indexing on runtime paths (clippy denies them). Every `unsafe` block has a `// SAFETY:` comment (clippy denies a missing one).
 6. **Do not change `TIMEOUT_SECS`, `MARGIN`, `RESERVE` or `FINE` to make a test pass.** They are safety limits. A change to them needs measurements from macOS CI in the commit message.
 7. **A bug fix needs a test that fails without it.** Kernel behaviour goes in the `Sim` unit tests; process-level behaviour goes in `tests/integration.sh`.
 8. **User-visible changes get a line under `## [Unreleased]` in `CHANGELOG.md`.** Release notes are generated from that file by `.github/notes.sh`. At release time the section is renamed to the version and date, and `Cargo.toml` is bumped.
