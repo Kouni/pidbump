@@ -47,7 +47,7 @@ Things that will surprise you once:
 - **`--full` really does lap the PID counter.** On Linux with the default `pid_max` of 4194304 it is skipped; set `kernel.pid_max=32768` first if you want it (CI does).
 - **Run the integration suite as a normal user**, not root, so the `ulimit` scenarios are exercised.
 - **The repository uses SHA-256 git objects.** Use a recent git. `actions/checkout@v4` cannot fetch it, which is why the workflows fetch by hand.
-- **No Mac?** Neither has the maintainer. CI runs every push to `main` and every pull request on macOS arm64 and Linux.
+- **No Mac?** CI runs every push to `main` and every pull request on macOS arm64 and Linux.
 
 ## Pull requests
 
@@ -67,4 +67,4 @@ Issues and pull requests may get a first reply, labels or a review from an AI as
 
 ## Licence of contributions
 
-The licence for this project is not settled yet. Until a `LICENSE` file is in the repository, please open an issue before sending anything larger than a small fix.
+pidbump is licensed under [GPL-3.0-or-later](LICENSE). By sending a pull request you agree that your contribution is under the same licence.

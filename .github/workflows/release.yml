@@ -37,7 +37,7 @@ jobs:
       - name: package
         run: |
           A="pidbump-$TAG-aarch64-apple-darwin"
-          mkdir "$A" && cp target/release/pidbump README.md "$A/"
+          mkdir "$A" && cp target/release/pidbump README.md LICENSE "$A/"
           tar -czf "$A.tar.gz" "$A"
           shasum -a 256 "$A.tar.gz" > "$A.tar.gz.sha256"
           file "$A/pidbump"; cat "$A.tar.gz.sha256"

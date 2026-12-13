@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kouni
+
 //! pidbump: advance the PID counter until the last allocated PID == TARGET.
 //!
 //! Parallel bulk phase that burns PIDs blind with failing posix_spawn calls, then a serial phase for

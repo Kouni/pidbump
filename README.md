@@ -104,6 +104,10 @@ RUSTFLAGS="--cfg pidbump_fake_macos" CARGO_TARGET_DIR=target/fakemac cargo test
 
 Bug reports and small fixes are welcome; start with [CONTRIBUTING.md](CONTRIBUTING.md). Security problems go through [private reporting](SECURITY.md), not public issues. Issues and pull requests may get a first reply from an AI assistant; a human decides what is merged and released.
 
+## License
+
+Copyright (C) 2026 Kouni. Free software under the [GNU General Public License v3.0 or later](LICENSE), with no warranty. Yes, a copyleft licence for a tool that tidies process numbers. Tidiness should stay free.
+
 ## Changes
 
 See [CHANGELOG.md](CHANGELOG.md).

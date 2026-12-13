@@ -5,6 +5,7 @@ Each release's notes on GitHub are the matching section of this file.
 ## [Unreleased]
 
 ### Changed
+- **Licence.** pidbump is now licensed under GPL-3.0-or-later. Earlier releases shipped without a licence file. The release archive now includes `LICENSE`.
 - **Project housekeeping.** Issue forms, a pull request template, `CONTRIBUTING.md`, `SECURITY.md`, a code of conduct, and a README that admits what this tool is for. CI now also runs on pull requests, with a read-only token. The program itself is unchanged.
 
 ## [0.3.1] - 2026-12-13
