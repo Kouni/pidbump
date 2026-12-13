@@ -522,13 +522,9 @@ fn take_lock() -> Result<std::fs::File, String> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     // SAFETY: trivial getter.
     let uid = unsafe { libc::getuid() };
-    // /tmp is shared on Linux: prefer the per-user runtime directory, but only if it really is ours
-    // (it is inherited unchanged through sudo/runuser). macOS's TMPDIR is already per-user.
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(std::path::PathBuf::from)
-        .filter(|d| d.is_absolute() && std::fs::metadata(d).is_ok_and(|m| m.is_dir() && m.uid() == uid))
-        .unwrap_or_else(std::env::temp_dir);
-    let path = dir.join(format!("pidbump-{uid}.lock"));
+    // One fixed place per user. Choosing between directories by environment would let two runs of
+    // the same user (say a login shell and a cron job) lock different files and both start.
+    let path = std::env::temp_dir().join(format!("pidbump-{uid}.lock"));
     let f = std::fs::OpenOptions::new()
         .read(true)
         .write(true)

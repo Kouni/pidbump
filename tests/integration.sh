@@ -79,7 +79,7 @@ exact() { # pick_target_cmd run_cmd: sets T and R for a run that must land exact
     for i in 1 2 3; do
         T=$(eval "$1"); : >"$OUT"; eval "$2"; R=$?
         [ $R = 3 ] || break
-        echo "      (try $i: target pid $T was taken by another process)"
+        echo "      (try $i: target $T missed: $(grep overshoot "$OUT" || echo "no output captured"))"
     done
 }
 
