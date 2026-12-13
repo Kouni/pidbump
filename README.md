@@ -58,7 +58,7 @@ Measured on GitHub's macOS 26 arm64 runners (3-5 vCPU VMs), 52 full laps: **20 f
 
 With forks alone, the same laps would take about 11-38 s. The 60 s hard timeout is unchanged.
 
-On real hardware it is a different story. Apple M1 Max (8 P-cores), macOS 27.2.1, release binary v0.3.1, five worst-case laps (target 50 behind the counter): **1.35, 1.36, 1.81, 2.26 and 2.38 s**, about 42,000-74,000 PIDs/s. One machine, one afternoon; smaller chips were not measured. Linux at the default `pid_max` of 4194304 is 42 times the distance and will usually not fit in the timeout.
+On real hardware it is a different story: an Apple M1 Max does a worst-case lap in **1.4-2.4 s** (9 laps, median 1.7 s, macOS 27). Smaller chips were not measured. Linux at the default `pid_max` of 4194304 is 42 times the distance and will usually not fit in the timeout.
 
 ## Safety
 
