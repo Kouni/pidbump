@@ -28,6 +28,7 @@ const FORK_RETRIES: u32 = 200; // EAGAIN retries, 5 ms apart
 const FINE: i64 = 64; // the last PIDs before the target, and before the wrap, are always walked one real fork at a time
 const SKIP_MAIN: i64 = 1024; // most PIDs the main process burns blind between two real forks
 const CAL: i64 = 32; // blind burns used to confirm that they really consume PIDs
+const SLACK: i64 = 16; // allowance for IDs the kernel skips that are not live PIDs (orphaned process groups, sessions)
 
 // Write errors (closed stdout/stderr, broken pipe) are ignored: a message is never worth a crash.
 macro_rules! err { ($($a:tt)*) => {{ let _ = writeln!(std::io::stderr(), $($a)*); }} }
@@ -81,6 +82,11 @@ trait Alloc {
     /// Burn up to `n` PIDs without learning their values; may burn fewer, or none. Purely a speed-up:
     /// position is only ever taken from `burn`.
     fn skip(&mut self, _n: i64) {}
+    /// How many PIDs in `lo+1..=hi` are known to be in use: the kernel jumps over those for free, so a
+    /// blind burn there moves the counter further than one.
+    fn occupied(&self, _lo: i64, _hi: i64) -> i64 {
+        0
+    }
 }
 
 /// A posix_spawn that fails at exec still allocates (and frees) one PID, at a fraction of the cost of
@@ -116,6 +122,8 @@ struct Fork<'a> {
     parent: Option<libc::pid_t>,
     /// Most blind burns per `skip`; 0 until `calibrate` has shown they work.
     skip_max: i64,
+    /// Sorted live PIDs, taken once at start. PIDs born later sit at the counter, never ahead of it.
+    live: &'a [i64],
 }
 
 impl Alloc for Fork<'_> {
@@ -126,6 +134,10 @@ impl Alloc for Fork<'_> {
             }
             burn_blind();
         }
+    }
+
+    fn occupied(&self, lo: i64, hi: i64) -> i64 {
+        (self.live.partition_point(|&x| x <= hi) - self.live.partition_point(|&x| x <= lo)) as i64
     }
 
     /// Allocate exactly one PID and reap it.
@@ -193,8 +205,11 @@ fn run(a: &mut impl Alloc, r: Range, stop: &AtomicBool, mut p: i64, t: i64, stop
         if need_wrap {
             gap = gap.min(r.max - 1 - p);
         }
-        if gap > FINE {
-            a.skip(gap / 2);
+        // Count only the free PIDs in that stretch, and doubly distrust the count: a dense block of
+        // daemons (PIDs 100.. after boot) would otherwise carry a blind burst straight past the target.
+        let free = gap - 2 * a.occupied(p, p + gap) - SLACK;
+        if free > FINE {
+            a.skip(free / 2);
         }
         let n = a.burn()?;
         if n < p {
@@ -352,6 +367,13 @@ mod plat {
         Some(buf)
     }
 
+    /// Every live PID, sorted.
+    pub fn live_ids() -> Option<Vec<i64>> {
+        let mut v: Vec<i64> = list_pids(PROC_ALL_PIDS, 0)?.into_iter().map(i64::from).collect();
+        v.sort_unstable();
+        Some(v)
+    }
+
     pub fn live_pids_fit(r: Range) -> Result<(), String> {
         let pids = list_pids(PROC_ALL_PIDS, 0).ok_or("cannot list processes")?;
         match pids.iter().copied().max() {
@@ -410,6 +432,21 @@ mod plat {
 
     pub fn live_pids_fit(_: Range) -> Result<(), String> {
         Ok(()) // range is read from the kernel, not assumed
+    }
+
+    /// Every live PID and thread ID (threads take PIDs on Linux), sorted.
+    pub fn live_ids() -> Option<Vec<i64>> {
+        let mut v = Vec::new();
+        for e in std::fs::read_dir("/proc").ok()?.flatten() {
+            if e.file_name().to_str().is_some_and(|s| s.bytes().all(|b| b.is_ascii_digit())) {
+                // a process that exits mid-scan just contributes nothing
+                for t in std::fs::read_dir(e.path().join("task")).into_iter().flatten().flatten() {
+                    v.extend(t.file_name().to_str().and_then(|s| s.parse::<i64>().ok()));
+                }
+            }
+        }
+        v.sort_unstable();
+        Some(v)
     }
 
     pub fn cores() -> i64 {
@@ -542,8 +579,8 @@ impl Drop for Workers {
     }
 }
 
-fn worker(r: Range, t: i64, main: libc::pid_t, skip_max: i64) -> i32 {
-    let mut a = Fork { stop: &STOP, parent: Some(main), skip_max };
+fn worker(r: Range, t: i64, main: libc::pid_t, skip_max: i64, live: &[i64]) -> i32 {
+    let mut a = Fork { stop: &STOP, parent: Some(main), skip_max, live };
     let res = a.burn().and_then(|q| {
         check_range(r, q, false)?;
         run(&mut a, r, &STOP, q, t, MARGIN)
@@ -637,7 +674,9 @@ fn real_main() -> i32 {
 
 /// Probe, bulk phase with `n` workers, serial phase. Returns the last PID allocated.
 fn drive(r: Range, t: i64, n: i64) -> Result<i64, Abort> {
-    let mut a = Fork { stop: &STOP, parent: None, skip_max: 0 };
+    // Without the list of live PIDs there is no safe blind burning: stay on forks.
+    let live = plat::live_ids();
+    let mut a = Fork { stop: &STOP, parent: None, skip_max: 0, live: live.as_deref().unwrap_or(&[]) };
     // SAFETY: trivial getter. Taken before forking so a worker can't miss an early death.
     let me = unsafe { libc::getpid() };
     let mut p = a.burn()?;
@@ -648,7 +687,7 @@ fn drive(r: Range, t: i64, n: i64) -> Result<i64, Abort> {
     }
     // Same rule for calibration, which costs about CAL PIDs. Short jumps don't need the speed.
     let mut fast = false;
-    if remaining(r, p, t, p > t) > 4 * CAL {
+    if live.is_some() && remaining(r, p, t, p > t) > 4 * CAL {
         a.skip_max = CAL;
         (p, fast) = calibrate(&mut a, r, p)?;
     }
@@ -666,7 +705,7 @@ fn drive(r: Range, t: i64, n: i64) -> Result<i64, Abort> {
             if c == 0 {
                 // All workers' blind batches together stay inside half of MARGIN, so the bulk phase
                 // cannot run past the target even if every worker is mid-batch at the stopping point.
-                let code = worker(r, t, me, if fast { MARGIN / (2 * n) } else { 0 });
+                let code = worker(r, t, me, if fast { MARGIN / (2 * n) } else { 0 }, a.live);
                 unsafe { libc::_exit(code) }
             }
             if c < 0 {
@@ -747,6 +786,10 @@ mod tests {
             }
         }
 
+        fn occupied(&self, lo: i64, hi: i64) -> i64 {
+            self.used.iter().filter(|&&x| x > lo && x <= hi).count() as i64
+        }
+
         fn burn(&mut self) -> Result<i64, Abort> {
             self.burns += 1;
             assert!(self.burns < 10_000_000, "sim: runaway loop");
@@ -824,6 +867,19 @@ mod tests {
         s.used.insert(100);
         assert_eq!(go(&mut s, XNU, 100), Ok(101));
         assert!(s.burns < 1100, "burns {}", s.burns);
+    }
+
+    #[test]
+    fn dense_block_before_target_is_not_jumped() {
+        // Seen on macOS runners: daemons hold almost every PID from 100 up, the target is the first
+        // free one. A blind burst sized by PID distance alone lands far beyond it.
+        let mut s = Sim::new(XNU, 60_000);
+        s.used.extend((100..166).filter(|p| p % 20 != 1)); // 101, 121, 141, 161 are free
+        assert_eq!(go(&mut s, XNU, 166), Ok(166));
+        // and in the middle of the range, approached without a wrap
+        let mut s = Sim::new(XNU, 20_000);
+        s.used.extend(30_000..31_000);
+        assert_eq!(go(&mut s, XNU, 31_000), Ok(31_000));
     }
 
     #[test]
