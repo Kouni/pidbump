@@ -4,13 +4,25 @@ Each release's notes on GitHub are the matching section of this file.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-13
+
+pidbump now cleans up after itself completely, has a licence, and has been measured on a real Mac. How PIDs are burned, the command line and the exit codes are the same as in 0.3.1.
+
 ### Changed
-- **The lock file is removed when a run ends**, on normal exit, signal or timeout. Before, an empty `pidbump-<uid>.lock` stayed in `$TMPDIR`. A file left by `kill -9` is reused and removed by the next run. After taking the lock, pidbump checks that the file it locked is still the one the name leads to, and retries if not, so removing the file cannot let two runs start.
-- **A refused second run normally names the holder**: `another pidbump (pid N) is already running for this user`. It is still refused at once, without waiting.
-- **README has real-hardware numbers**: a full lap takes 1.4-2.4 s on an Apple M1 Max (measured with v0.3.1).
+- **The lock file is removed when a run ends**, on normal exit, signal or timeout. Before, an empty `pidbump-<uid>.lock` stayed in `$TMPDIR`. A file left by `kill -9` is not a stale lock: the lock died with the process, so the next run reuses the file and then removes it. After taking the lock, pidbump checks that the file it locked is still the one the name leads to, and retries if not, so removing the file cannot let two runs start. It only removes a file that is still its own.
+- **A refused second run normally names the holder**: `another pidbump (pid N) is already running for this user`. It is still refused at once (exit 1), without waiting.
 - **Licence.** pidbump is now licensed under GPL-3.0-or-later. Earlier releases shipped without a licence file. The release archive now includes `LICENSE`.
+
+### Measured
+- **A worst-case full lap takes 1.4-2.4 s on an Apple M1 Max** (macOS 27.2.1, five laps, measured with v0.3.1). GitHub's shared runners, the only numbers until now, have a median of 6.3 s.
+
+### Project
 - **Every `unsafe` block now states why it is sound**, and CI fails if one does not. Three blocks were missing the note; no behaviour changed.
-- **Project housekeeping.** Issue forms, a pull request template, `CONTRIBUTING.md`, `SECURITY.md`, a code of conduct, and a README that admits what this tool is for. CI now also runs on pull requests, with a read-only token. The program itself is unchanged.
+- **Open-source housekeeping.** Issue forms, a pull request template, `CONTRIBUTING.md`, `SECURITY.md`, a code of conduct, and a README that admits what this tool is for. CI also runs clippy, and runs on pull requests with a read-only token.
+
+### Known limits
+- A holder that is suspended (`SIGSTOP`, Ctrl-Z) keeps the lock until it is resumed or killed.
+- The binary is still not signed with an Apple Developer ID and is not notarized.
 
 ## [0.3.1] - 2026-12-13
 
