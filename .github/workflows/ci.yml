@@ -13,12 +13,6 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest]  # macos-14 image is retired; latest is still Apple Silicon
-        try: [1]
-        include:   # TEMPORARY stability sampling: 4 more fresh macOS VMs
-          - { os: macos-latest, try: 2 }
-          - { os: macos-latest, try: 3 }
-          - { os: macos-latest, try: 4 }
-          - { os: macos-latest, try: 5 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -35,6 +29,6 @@ jobs:
         run: RUSTFLAGS="--cfg pidbump_fake_macos" CARGO_TARGET_DIR=target/fakemac cargo test
       # if: always() so one failing stage does not hide the results of the others
       - if: always()
-        run: for i in 1 2 3; do tests/integration.sh target/release/pidbump || rc=1; done; exit ${rc:-0}
+        run: tests/integration.sh target/release/pidbump
       - if: always()
-        run: for i in 1 2; do tests/integration.sh target/release/pidbump --full || rc=1; done; exit ${rc:-0}
+        run: tests/integration.sh target/release/pidbump --full
