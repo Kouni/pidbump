@@ -68,11 +68,11 @@ skip() { printf 'SKIP  %s: %s\n' "$1" "$2"; SKIP=$((SKIP + 1)); }
 run() { "$BIN" "$@" >"$OUT" 2>&1; }
 exact() { # pick_target_cmd run_cmd: sets T and R for a run that must land exactly on $T.
     # Another process can take the target pid first (seen on busy macOS hosts): the tool then reports an
-    # honest overshoot with rc 1. That is correct behaviour, so retry it; a real defect fails all 3 tries.
+    # honest overshoot with rc 3. That is correct behaviour, so retry it; a real defect fails all 3 tries.
     local i
     for i in 1 2 3; do
         T=$(eval "$1"); : >"$OUT"; eval "$2"; R=$?
-        [ $R = 1 ] && { grep -q overshoot "$OUT" || [ ! -s "$OUT" ]; } || break
+        [ $R = 3 ] || break
         echo "      (try $i: target pid $T was taken by another process)"
     done
 }
@@ -125,7 +125,7 @@ M=$! PEAK=0
 while kill -0 $M 2>/dev/null; do c=$(count_procs); [ "$c" -gt "$PEAK" ] && PEAK=$c; done
 wait $M; R=$?
 # the sampling loop itself spawns pgrep and can steal the target PID: an honest overshoot report is correct here
-[ $R = 1 ] && grep -q "overshoot" "$OUT" && R=0
+[ $R = 3 ] && grep -q "overshoot" "$OUT" && R=0
 [ "$PEAK" -le $((2 * CORES + 2)) ] || { echo "peak $PEAK > $((2 * CORES + 2))" >>"$OUT"; R=98; }
 result "peak footprint $PEAK <= 2*$CORES+2 processes" 0 $R "last pid="
 

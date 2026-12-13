@@ -4,8 +4,9 @@
 //! The PID range is detected per OS and then verified against what the kernel actually hands out;
 //! any mismatch aborts instead of guessing.
 //!
-//! Exit: 0 = landed on target, 1 = precheck failed / overshoot, 2 = aborted (signal, timeout,
-//! fork failure, or kernel PID behaviour did not match the detected range).
+//! Exit: 0 = landed on target, 1 = refused before starting, 2 = aborted (signal, timeout, fork
+//! failure, or kernel PID behaviour did not match the detected range), 3 = overshoot (the counter
+//! moved, but another process took the target first).
 #![cfg_attr(
     not(test),
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)
@@ -577,7 +578,7 @@ fn real_main() -> i32 {
         }
         Ok(p) => {
             out!("overshoot: last pid={p}");
-            1
+            3
         }
         Err(e) => {
             err!("aborted: {}; all children reaped", describe(&e, r, t));

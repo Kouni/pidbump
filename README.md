@@ -10,8 +10,9 @@ cargo build --release
 | Exit | Meaning |
 |---|---|
 | 0 | landed exactly on TARGET |
-| 1 | refused before starting (bad argument, out of range, PID in use, another run active, process table nearly full), or overshoot (another process took the target first) |
+| 1 | refused before starting (bad argument, out of range, PID in use, another run active, process table nearly full); the PID counter was not touched |
 | 2 | aborted mid-run: signal, 60 s timeout, fork failure, or kernel PID behaviour did not match the detected range; every child has been reaped |
+| 3 | overshoot: the counter moved, but another process took the target first; stdout has `overshoot: last pid=N` |
 
 ## How it works
 
@@ -25,7 +26,7 @@ cargo build --release
 
 - **Process table.** Free slots are computed from `kern.maxproc`, `RLIMIT_NPROC` and the live process count. 64 slots are always left free, and the worker count shrinks to fit. Peak usage is `2 × workers + 2` processes.
 - **fork `EAGAIN`.** Backs off 5 ms per retry and gives up cleanly after 200 tries.
-- **Target taken mid-run.** The in-use check runs once, before starting. If another process takes the target PID afterwards, the kernel skips it; pidbump stops on the next PID, prints `overshoot: last pid=N` and exits 1. It never laps again by itself: re-running costs nearly a full lap (16-33 s measured on GitHub's macOS arm64 runners, against the 60 s hard timeout). Exit 1 is shared with refusals before starting, so check stdout for `overshoot:` to know the counter moved.
+- **Target taken mid-run.** The in-use check runs once, before starting. If another process takes the target PID afterwards, the kernel skips it; pidbump stops on the next PID, prints `overshoot: last pid=N` and exits 3. It never laps again by itself: re-running costs nearly a full lap (16-33 s measured on GitHub's macOS arm64 runners, against the 60 s hard timeout).
 - **Child processes.** Every child is reaped, so no zombies are left behind. Workers are owned by a guard that stops and reaps them on any exit path.
 - **Signals.** SIGINT, SIGTERM, SIGHUP and the 60 s SIGALRM timeout each set a flag. The workers are then stopped and reaped. Only unreaped children are signalled, so a recycled PID can never be hit.
 - **SIGKILL.** It can't be caught. Each worker checks before every fork that the main process is still its parent, so orphaned workers stop at once and the lock is released.
