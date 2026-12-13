@@ -537,8 +537,15 @@ struct Lock {
 
 impl Drop for Lock {
     fn drop(&mut self) {
-        // Unlink first, close (and so unlock) after: `_f` is dropped when this returns.
-        let _ = std::fs::remove_file(&self.path);
+        use std::os::unix::fs::MetadataExt;
+        // Only remove the name if it still leads to the file we hold: if something deleted ours
+        // mid-run, the name may now belong to another run. (FreeBSD pidfile_remove checks the same.)
+        let ours = self._f.metadata().ok().map(|m| (m.dev(), m.ino()));
+        let named = std::fs::symlink_metadata(&self.path).ok().map(|m| (m.dev(), m.ino()));
+        if ours.is_some() && ours == named {
+            // Unlink first, close (and so unlock) after: `_f` is dropped when this returns.
+            let _ = std::fs::remove_file(&self.path);
+        }
     }
 }
 
@@ -550,7 +557,8 @@ const LOCK_TRIES: u32 = 8;
 /// The lock is a kernel `flock`, not the file's existence: it dies with its holder, so a file left
 /// behind by a killed run is not stale, it is just an unlocked file that the next run reuses. There
 /// is nothing to time out and nothing to break. A second run never waits: it is refused at once and
-/// told who holds the lock, which the holder gives up within `TIMEOUT_SECS` at the latest.
+/// told who holds the lock. A running holder gives it up within `TIMEOUT_SECS`; only a suspended one
+/// (SIGSTOP) can keep it longer, and the message names the pid to look at.
 fn take_lock() -> Result<Lock, String> {
     use std::io::{Read, Write};
     use std::os::fd::AsRawFd;

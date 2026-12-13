@@ -19,7 +19,7 @@ Or take the prebuilt arm64 binary from [Releases](https://github.com/Kouni/pidbu
 
 There is no good reason. Nothing runs faster with a low PID. Nothing is more secure with a round one. But some of us straighten picture frames in other people's houses, and some of us want the next terminal to open as PID 101 after six weeks of uptime. If you needed that explained, this tool is not for you, and you are probably happier for it.
 
-What it costs: to reach a number behind the counter, the kernel has to go all the way around, so pidbump creates and destroys up to ~100,000 processes in a few seconds. Your fans may have an opinion.
+What it costs: to reach a number behind the counter, the kernel has to go all the way around, so pidbump creates and destroys up to ~100,000 processes, in about two seconds on an M1 Max. Your fans may have an opinion.
 
 ## Before you run it at work
 
@@ -56,14 +56,16 @@ Measured on GitHub's macOS 26 arm64 runners (3-5 vCPU VMs), 52 full laps: **20 f
 | 28-43k PIDs/s | 7-9k PIDs/s | 2.4-4.1 s |
 | 3-24k PIDs/s, erratic | 2.6-6k PIDs/s | 5-17 s |
 
-With forks alone, the same laps would take about 11-38 s. The 60 s hard timeout is unchanged. Real hardware was not measured. Linux at the default `pid_max` of 4194304 is 42 times the distance and will usually not fit in the timeout.
+With forks alone, the same laps would take about 11-38 s. The 60 s hard timeout is unchanged.
+
+On real hardware it is a different story. Apple M1 Max (8 P-cores), macOS 27.2.1, release binary v0.3.1, five worst-case laps (target 50 behind the counter): **1.35, 1.36, 1.81, 2.26 and 2.38 s**, about 42,000-74,000 PIDs/s. One machine, one afternoon; smaller chips were not measured. Linux at the default `pid_max` of 4194304 is 42 times the distance and will usually not fit in the timeout.
 
 ## Safety
 
 - **Process table.** Free slots are computed from `kern.maxproc`, `RLIMIT_NPROC` and the live process count. 64 slots are always left free, and the worker count shrinks to fit. Peak usage is `2 × workers + 2` processes.
 - **fork `EAGAIN`.** Backs off 5 ms per retry and gives up cleanly after 200 tries.
 - **Target taken mid-run.** The in-use check runs once, before starting. If another process takes the target PID afterwards, the kernel skips it; pidbump stops on the next PID, prints `overshoot: last pid=N` and exits 3. It never laps again by itself: re-running costs nearly a full lap (see Speed).
-- **Lock file.** One run per user, held as a kernel `flock` on `$TMPDIR/pidbump-<uid>.lock`. A second run does not wait: it exits 1 at once and names the holder's PID. The holder cannot keep the lock longer than its own 60 s timeout. The file is removed when the run ends, including on a signal or timeout. After `kill -9` or a crash an empty-looking file stays behind, but the lock itself died with the process, so the next run simply reuses the file and removes it. There is no stale lock to break and nothing to clean by hand. A lock file that is not a regular file owned by the user is refused.
+- **Lock file.** One run per user, held as a kernel `flock` on `$TMPDIR/pidbump-<uid>.lock`. A second run does not wait: it exits 1 at once and normally names the holder's PID. A running holder gives the lock up within its own 60 s timeout; only a suspended one (`SIGSTOP`, Ctrl-Z) can hold it longer, and then the PID in the message is the one to resume or kill. The file is removed when the run ends, including on a signal or timeout. After `kill -9` or a crash an empty-looking file stays behind, but the lock itself died with the process (and with its workers, which stop within moments), so the next run simply reuses the file and removes it. There is no stale lock to break and nothing to clean by hand. A lock file that is not a regular file owned by the user is refused.
 - **Child processes.** Every child is reaped, so no zombies are left behind. Workers are owned by a guard that stops and reaps them on any exit path.
 - **Signals.** SIGINT, SIGTERM, SIGHUP and the 60 s SIGALRM timeout each set a flag. The workers are then stopped and reaped. Only unreaped children are signalled, so a recycled PID can never be hit.
 - **SIGKILL.** It can't be caught. Each worker checks before every fork that the main process is still its parent, so orphaned workers stop at once and the lock is released.

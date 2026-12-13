@@ -196,6 +196,17 @@ if wait_running; then
     grep -q "another pidbump (pid $A) is already running" "$OUT" || R=99
     result "second concurrent run refused at once, names the holder" 1 $R
     R=0; nolock; : >"$OUT"; result "lock file removed when the holder ends" 0 $R
+    # if the holder's file is replaced mid-run, the name is no longer the holder's to remove
+    "$BIN" "$(ahead 30000)" >"$OUT.a" 2>&1 &
+    A=$!
+    if wait_running; then
+        rm -f "$LOCK"; echo other >"$LOCK"
+        kill -TERM $A; wait $A
+        R=0; grep -q other "$LOCK" 2>/dev/null || R=96
+        rm -f "$LOCK"; : >"$OUT"; result "a lock file that is no longer ours is left alone" 0 $R
+    else
+        wait $A; rm -f "$LOCK"; skip "replaced lock file" "run finished too early"
+    fi
 else
     wait $A; skip "concurrent run" "first run finished too early"
 fi

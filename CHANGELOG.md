@@ -6,7 +6,8 @@ Each release's notes on GitHub are the matching section of this file.
 
 ### Changed
 - **The lock file is removed when a run ends**, on normal exit, signal or timeout. Before, an empty `pidbump-<uid>.lock` stayed in `$TMPDIR`. A file left by `kill -9` is reused and removed by the next run. After taking the lock, pidbump checks that the file it locked is still the one the name leads to, and retries if not, so removing the file cannot let two runs start.
-- **A refused second run names the holder**: `another pidbump (pid N) is already running for this user`. It is still refused at once, without waiting.
+- **A refused second run normally names the holder**: `another pidbump (pid N) is already running for this user`. It is still refused at once, without waiting.
+- **README has real-hardware numbers**: a full lap takes 1.4-2.4 s on an Apple M1 Max (measured with v0.3.1).
 - **Licence.** pidbump is now licensed under GPL-3.0-or-later. Earlier releases shipped without a licence file. The release archive now includes `LICENSE`.
 - **Every `unsafe` block now states why it is sound**, and CI fails if one does not. Three blocks were missing the note; no behaviour changed.
 - **Project housekeeping.** Issue forms, a pull request template, `CONTRIBUTING.md`, `SECURITY.md`, a code of conduct, and a README that admits what this tool is for. CI now also runs on pull requests, with a read-only token. The program itself is unchanged.
