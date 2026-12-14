@@ -4,6 +4,10 @@ Each release's notes on GitHub are the matching section of this file.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-14
+
+One more kind of taken PID is seen. Everything else is unchanged.
+
 ### Fixed
 - **A PID still in use as a session ID is now seen as taken.** The kernel skips those, but pidbump only looked at processes and process groups, so it could aim at such a PID and miss by one without a word. It now refuses the target (`pid N is in use (as a process, group or session ID)`) and counts such PIDs out for NTH. Not yet confirmed as the cause of any miss seen on a real Mac.
 
