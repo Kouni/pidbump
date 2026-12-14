@@ -26,6 +26,8 @@ pidbump 200 61
 # ok: last pid=139
 ```
 
+A low target works too: the count runs backwards across the wrap, so `pidbump 101 61` stops near 99940 and lets the kernel wrap on its own.
+
 To find your NTH once: run `pidbump 5000`, open the pane, and look at `echo $$` in it. If it says 5061, your number is 61. It depends on your setup (prompt, shell startup files, tmux configuration), so measure it again when that changes. And it only holds if nothing else on the machine starts a process in the meantime; if something does, you are off by that many.
 
 Run it plain. In `pidbump 200 61 | tee log` or `/usr/bin/time pidbump 200 61`, the helper next to it holds a PID while pidbump does its sum and gives it back afterwards, which can put you off by one.

@@ -1256,6 +1256,13 @@ mod tests {
     }
 
     #[test]
+    fn nth_wrap_skips_busy_pids_on_both_sides_of_the_wrap() {
+        // target 101 on macOS: 100 is taken (low pids usually are), and so is the very top
+        let busy = |p| p == 100 || p == 99998;
+        assert_eq!(stop_for(R, 101, 61, 5000, busy), Some((99937, 2)));
+    }
+
+    #[test]
     fn nth_larger_than_the_range_has_no_answer() {
         assert_eq!(stop_for(R, 200, 200_000, 5000, |_| false), None);
         assert_eq!(stop_for(R, 200, 61, 5000, |p| p != 200), None);

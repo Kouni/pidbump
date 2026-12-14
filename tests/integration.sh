@@ -208,8 +208,20 @@ if [ $FULL = 1 ] || { [ "$OS" != Darwin ] && [ "$MAX" -le 99999 ]; }; then
     done
     { [ "$G" = "$T" ] && grep -q "([3-9] in between are in use)" "$OUT"; } || R=94
     result "NTH=8 across three live pids: still lands, and says so" 0 $R "stopping at"
+    # A target just after the wrap point: the stop lies at the top of the range, on the other side.
+    for i in 1 2 3; do
+        T=$(free_from $((MIN + 1))); : >"$OUT"
+        "$BIN" "$T" 8 >"$OUT" 2>&1; R=$?
+        : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & G=$!; wait $G
+        ST=$(sed -n 's/^stopping at \([0-9]*\):.*/\1/p' "$OUT")
+        [ $R = 0 ] && [ "$G" = "$T" ] && break
+        echo "      (try $i: wanted the 8th pid to be $T, got $G, rc $R: $(grep stopping "$OUT"))"
+    done
+    { [ "$G" = "$T" ] && [ "${ST:-0}" -gt "$T" ]; } || R=93   # the stop must be above the target: it wrapped
+    result "NTH=8 to $T, just after the wrap: stops at ${ST:-?} near the top" 0 $R "stopping at"
 else
     skip "NTH across live pids" "needs a lap: pass --full"
+    skip "NTH across the wrap" "needs up to a lap: pass --full"
 fi
 
 # --- 5. hostile stdio: no crash ---
