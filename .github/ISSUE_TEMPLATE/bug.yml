@@ -13,7 +13,7 @@ body:
     attributes:
       label: pidbump version
       description: The release tag you downloaded, or the commit you built.
-      placeholder: v0.4.1
+      placeholder: v0.5.0
     validations:
       required: true
   - type: dropdown
@@ -69,13 +69,13 @@ body:
     id: stdout
     attributes:
       label: stdout
-      description: "Usually one line: `ok: last pid=N` or `overshoot: last pid=N`. Leave empty if there was none."
+      description: "Run it again with `-v` (`pidbump -v TARGET`). Usually one line: `ok: last pid=N` or `overshoot: last pid=N`. Leave empty if there was none."
       render: text
   - type: textarea
     id: stderr
     attributes:
       label: stderr
-      description: All of it. The first line (`pid range ...`) matters.
+      description: All of it, from the run with `-v`. The first line (`pid range ...`) matters.
       render: text
     validations:
       required: true

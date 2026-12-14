@@ -4,6 +4,22 @@ Each release's notes on GitHub are the matching section of this file.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-14
+
+pidbump is now silent when it lands. **This changes the output**: scripts that read `ok: last pid=N` must pass `-v` or use the exit code, which is unchanged.
+
+### Changed
+- **A run that lands prints nothing and exits 0.** The lines `pid range ...`, `stopping at ...`, `counted again ...` and `ok: last pid=N` are gone by default. Everything that is not a clean landing still prints as before: refusals, aborts, and `overshoot: last pid=N`.
+  - Why: a line on the terminal can itself start a process. On the maintainer's Mac a status bar ran a script on every redraw, and that script took the target three times out of three. With pidbump's output sent to `/dev/null` it hit five times out of five.
+
+### Added
+- **`pidbump -v TARGET [NTH]`** prints those lines again.
+
+### Known limits
+- This closes the open point in 0.4.1: the misses seen there came from the terminal output, not from the count, and the 0.4.1 fix was unrelated to them.
+- The five-out-of-five figure was measured with 0.4.1 and its output thrown away, not with this build.
+- Your own command can still print before it starts the process you care about. That is yours to silence.
+
 ## [0.4.1] - 2026-12-14
 
 One fix for NTH, and advice on how to use it. `pidbump TARGET` alone is unchanged.

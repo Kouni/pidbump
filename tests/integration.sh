@@ -76,7 +76,7 @@ result() { # name expected_rc actual_rc [grep_pattern]
     fi
 }
 skip() { printf 'SKIP  %s: %s\n' "$1" "$2"; SKIP=$((SKIP + 1)); }
-run() { "$BIN" "$@" >"$OUT" 2>&1; }
+run() { "$BIN" -v "$@" >"$OUT" 2>&1; }
 exact() { # pick_target_cmd run_cmd: sets T and R for a run that must land exactly on $T.
     # Another process can take the target pid first (seen on busy macOS hosts): the tool then reports an
     # honest overshoot with rc 3. That is correct behaviour, so retry it; a real defect fails all 3 tries.
@@ -120,6 +120,9 @@ else
 fi
 
 # --- 3. normal runs ---
+exact 'ahead 300' '"$BIN" "$T" >"$OUT" 2>&1'
+[ -s "$OUT" ] && R=97   # one byte on the terminal is enough to set off whatever redraws it
+result "a run that lands prints nothing without -v" 0 $R
 exact 'ahead 300'  'run "$T"'; result "short jump (serial only) to $T" 0 $R "ok: last pid=$T"
 exact 'ahead 6000' 'run "$T"'; result "bulk jump to $T" 0 $R "ok: last pid=$T"
 if [ $FULL = 1 ] || { [ "$OS" != Darwin ] && [ "$MAX" -le 99999 ]; }; then
@@ -140,7 +143,7 @@ fi
 if [ "$OS" = Darwin ]; then CORES=$(sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || sysctl -n hw.ncpu); else CORES=$(nproc); fi
 [ "$CORES" -gt 16 ] && CORES=16
 T=$(ahead 20000)
-"$BIN" "$T" >"$OUT" 2>&1 &
+"$BIN" -v "$T" >"$OUT" 2>&1 &
 M=$! PEAK=0
 while kill -0 $M 2>/dev/null; do c=$(count_procs); [ "$c" -gt "$PEAK" ] && PEAK=$c; done
 wait $M; R=$?
@@ -152,7 +155,7 @@ result "peak footprint $PEAK <= 2*$CORES+2 processes" 0 $R "last pid="
 # --- 4. signals mid-run: clean abort, everything reaped ---
 sigtest() { # name signal target-scope(main|all)
     local T; T=$(ahead 30000)
-    "$BIN" "$T" >"$OUT" 2>&1 &
+    "$BIN" -v "$T" >"$OUT" 2>&1 &
     local m=$!
     if ! wait_running; then wait $m; skip "$1" "run finished before workers were seen"; return; fi
     if [ "$3" = all ]; then pkill "-$2" -x "$NAME"; else kill "-$2" $m; fi
@@ -166,7 +169,7 @@ sigtest "SIGALRM to main (timeout path)" ALRM main
 
 # SIGKILL can't be caught: orphaned workers must notice the dead parent and vanish
 T=$(ahead 30000)
-"$BIN" "$T" >"$OUT" 2>&1 &
+"$BIN" -v "$T" >"$OUT" 2>&1 &
 M=$!
 if wait_running; then
     kill -KILL $M; wait $M 2>/dev/null
@@ -184,7 +187,7 @@ fi
 # Other processes on the host can take a pid in between; that is not a defect, so try up to 3 times.
 for i in 1 2 3; do
     T=$(ahead 400)
-    "$BIN" "$T" 5 >"$OUT" 2>&1; R=$?
+    "$BIN" -v "$T" 5 >"$OUT" 2>&1; R=$?
     # no command substitution from here to the fifth fork: each `: &` is exactly one pid
     : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & G=$!; wait $G
     [ $R = 0 ] && [ "$G" = "$T" ] && break
@@ -198,9 +201,9 @@ result "NTH=5: the fifth process afterwards gets the target" 0 $R "stopping at"
 if [ $FULL = 1 ] || { [ "$OS" != Darwin ] && [ "$MAX" -le 99999 ]; }; then
     for i in 1 2 3; do
         T=$(ahead 400); : >"$OUT"
-        "$BIN" "$((T - 6))" >/dev/null 2>&1                    # sleepers get T-5..T-3; our own pid lands at T-2
+        "$BIN" -v "$((T - 6))" >/dev/null 2>&1                    # sleepers get T-5..T-3; our own pid lands at T-2
         sleep 30 & S1=$!; sleep 30 & S2=$!; sleep 30 & S3=$!     # three live pids just below the target
-        "$BIN" "$T" 8 >"$OUT" 2>&1; R=$?
+        "$BIN" -v "$T" 8 >"$OUT" 2>&1; R=$?
         : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & G=$!; wait $G
         kill $S1 $S2 $S3 2>/dev/null; wait $S1 $S2 $S3 2>/dev/null
         [ $R = 0 ] && [ "$G" = "$T" ] && grep -q "([3-9] in between are in use)" "$OUT" && break
@@ -212,9 +215,9 @@ if [ $FULL = 1 ] || { [ "$OS" != Darwin ] && [ "$MAX" -le 99999 ]; }; then
     # too low by three, and only counting again after the lap gets it right.
     for i in 1 2 3; do
         T=$(ahead 400); : >"$OUT"
-        "$BIN" "$((T - 6))" >/dev/null 2>&1
+        "$BIN" -v "$((T - 6))" >/dev/null 2>&1
         sleep 30 & S1=$!; sleep 30 & S2=$!; sleep 30 & S3=$!
-        "$BIN" "$T" 8 >"$OUT" 2>&1 &
+        "$BIN" -v "$T" 8 >"$OUT" 2>&1 &
         PB=$!
         until grep -q "stopping at" "$OUT" || ! kill -0 $PB 2>/dev/null; do sleep 0.01; done   # the sum is done...
         kill $S1 $S2 $S3 2>/dev/null; wait $S1 $S2 $S3 2>/dev/null                    # ...now they leave
@@ -229,7 +232,7 @@ if [ $FULL = 1 ] || { [ "$OS" != Darwin ] && [ "$MAX" -le 99999 ]; }; then
     # A target just after the wrap point: the stop lies at the top of the range, on the other side.
     for i in 1 2 3; do
         T=$(free_from $((MIN + 1))); : >"$OUT"
-        "$BIN" "$T" 8 >"$OUT" 2>&1; R=$?
+        "$BIN" -v "$T" 8 >"$OUT" 2>&1; R=$?
         : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & G=$!; wait $G
         ST=$(sed -n 's/^stopping at \([0-9]*\):.*/\1/p' "$OUT")
         [ $R = 0 ] && [ "$G" = "$T" ] && break
@@ -243,14 +246,14 @@ else
 fi
 
 # --- 5. hostile stdio: no crash ---
-exact 'ahead 300' '"$BIN" "$T" >&- 2>/dev/null'; : >"$OUT"; result "stdout closed" 0 $R
-exact 'ahead 300' '"$BIN" "$T" 2>&- >/dev/null'; : >"$OUT"; result "stderr closed" 0 $R
-exact 'ahead 300' '"$BIN" "$T" >&- 2>&- <&-'; : >"$OUT"; result "all stdio closed" 0 $R
-exact 'ahead 300' '"$BIN" "$T" 2>&1 | true; (exit ${PIPESTATUS[0]})'; : >"$OUT"; result "stdout is a broken pipe" 0 $R
+exact 'ahead 300' '"$BIN" -v "$T" >&- 2>/dev/null'; : >"$OUT"; result "stdout closed" 0 $R
+exact 'ahead 300' '"$BIN" -v "$T" 2>&- >/dev/null'; : >"$OUT"; result "stderr closed" 0 $R
+exact 'ahead 300' '"$BIN" -v "$T" >&- 2>&- <&-'; : >"$OUT"; result "all stdio closed" 0 $R
+exact 'ahead 300' '"$BIN" -v "$T" 2>&1 | true; (exit ${PIPESTATUS[0]})'; : >"$OUT"; result "stdout is a broken pipe" 0 $R
 
 # --- 6. concurrent run is refused, first run unharmed ---
 T=$(ahead 30000)
-"$BIN" "$T" >"$OUT.a" 2>&1 &
+"$BIN" -v "$T" >"$OUT.a" 2>&1 &
 A=$!
 if wait_running; then
     T2=$(ahead 300); run "$T2"; R=$?
@@ -260,7 +263,7 @@ if wait_running; then
     result "second concurrent run refused at once, names the holder" 1 $R
     R=0; nolock; : >"$OUT"; result "lock file removed when the holder ends" 0 $R
     # if the holder's file is replaced mid-run, the name is no longer the holder's to remove
-    "$BIN" "$(ahead 30000)" >"$OUT.a" 2>&1 &
+    "$BIN" -v "$(ahead 30000)" >"$OUT.a" 2>&1 &
     A=$!
     if wait_running; then
         rm -f "$LOCK"; echo other >"$LOCK"
@@ -282,7 +285,7 @@ if [ "$(id -u)" = 0 ]; then
         LIM=""
     else
         # its own directory, readable by nobody; same file name so leftover checks still see it
-        LDIR=$(mktemp -d -t pidbump-test.XXXXXX) && chmod 755 "$LDIR" && cp "$BIN" "$LDIR/$NAME" && chmod 755 "$LDIR/$NAME"
+        LDIR=$(mktemp -d -t pidbump-test.XXXXXX) && chmod 755 "$LDIR" && cp "$BIN" -v "$LDIR/$NAME" && chmod 755 "$LDIR/$NAME"
         LIM="runuser -u nobody -- bash -c" LBIN=$LDIR/$NAME LMINE=0
     fi
 else
@@ -291,9 +294,9 @@ else
 fi
 if [ -n "$LIM" ]; then
     # exec: no extra fork after the limit is applied
-    T=$(ahead 300); $LIM "ulimit -u $((LMINE + 10)); exec $LBIN $T" >"$OUT" 2>&1
+    T=$(ahead 300); $LIM "ulimit -u $((LMINE + 10)); exec $LBIN -v $T" >"$OUT" 2>&1
     result "ulimit leaves < reserve: refused" 1 $? "nearly full"
-    exact 'ahead 4000' '$LIM "ulimit -u $((LMINE + 64 + 30)); exec $LBIN $T" >"$OUT" 2>&1'
+    exact 'ahead 4000' '$LIM "ulimit -u $((LMINE + 64 + 30)); exec $LBIN -v $T" >"$OUT" 2>&1'
     result "ulimit tight: fewer workers, still exact" 0 $R "ok: last pid=$T"
 fi
 
@@ -301,7 +304,7 @@ fi
 if [ $KERNEL = 1 ] && [ "$OS" = Linux ] && [ -w /proc/sys/kernel/pid_max ]; then
     ORIG=$(cat /proc/sys/kernel/pid_max)
     T=$(ahead $((MAX - MIN - 2000)))   # nearly a full lap: still running when pid_max changes, wherever the counter is
-    "$BIN" "$T" >"$OUT" 2>&1 & M=$!
+    "$BIN" -v "$T" >"$OUT" 2>&1 & M=$!
     # a lap takes well under a second now: freeze the run so the change lands mid-run, not after it
     wait_running; pkill -STOP -x "$NAME"; echo $((ORIG + 8000)) >/proc/sys/kernel/pid_max; pkill -CONT -x "$NAME"
     wait $M; R=$?; echo "$ORIG" >/proc/sys/kernel/pid_max
@@ -310,7 +313,7 @@ if [ $KERNEL = 1 ] && [ "$OS" = Linux ] && [ -w /proc/sys/kernel/pid_max ]; then
 
     echo $((ORIG + 8000)) >/proc/sys/kernel/pid_max
     MAX=$((ORIG + 7999)); T=$(free_from $((ORIG + 4000))); MAX=$((ORIG - 1))
-    "$BIN" "$T" >"$OUT" 2>&1 & M=$!
+    "$BIN" -v "$T" >"$OUT" 2>&1 & M=$!
     wait_running; pkill -STOP -x "$NAME"; echo "$ORIG" >/proc/sys/kernel/pid_max; pkill -CONT -x "$NAME"
     wait $M; R=$?
     if [ $R = 0 ]; then skip "pid_max lowered mid-run" "run finished before the change"
@@ -323,7 +326,7 @@ fi
 
 # --- 9. starved CPU still exact ---
 if command -v taskset >/dev/null; then
-    exact 'ahead 6000' 'taskset -c 0 nice -n 19 "$BIN" "$T" >"$OUT" 2>&1'
+    exact 'ahead 6000' 'taskset -c 0 nice -n 19 "$BIN" -v "$T" >"$OUT" 2>&1'
     result "single core, nice 19" 0 $R "ok: last pid=$T"
 else
     skip "single core, nice 19" "taskset not available"
