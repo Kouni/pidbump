@@ -4,6 +4,11 @@ Each release's notes on GitHub are the matching section of this file.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-14
+
+### Added
+- **`pidbump --version`** (or `-V`) prints the version, for example `pidbump 0.5.2`. `-v` stays what it was: say what the run does.
+
 ## [0.5.1] - 2026-12-14
 
 One more kind of taken PID is seen. Everything else is unchanged.

@@ -14,7 +14,7 @@ cargo build --release
 ./target/release/pidbump 200 2    # the 2nd process started afterwards gets PID 200
 ```
 
-A run that lands prints nothing and exits 0; it only speaks when something went wrong. `pidbump -v 200` says what it does (`pid range ...`, `ok: last pid=200`).
+A run that lands prints nothing and exits 0; it only speaks when something went wrong. `pidbump -v 200` says what it does (`pid range ...`, `ok: last pid=200`), and `pidbump --version` (or `-V`) prints the version.
 
 Or take the prebuilt arm64 binary from [Releases](https://github.com/Kouni/pidbump/releases).
 
