@@ -4,8 +4,23 @@ Each release's notes on GitHub are the matching section of this file.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
+pidbump can now aim at a process that is not the next one. `pidbump TARGET` alone works exactly as before, with the same exit codes.
+
 ### Added
-- **`pidbump TARGET NTH`**: stop early, so that the NTH process started afterwards gets TARGET. For when the process you care about is not the next one, such as the shell in a new tmux pane, which is started after a few dozen others. PIDs already in use in between are counted out, as the kernel jumps over them. `pidbump TARGET` alone works as before.
+- **`pidbump TARGET NTH`**: stop early, so that the NTH process started afterwards gets TARGET. For when the process you care about is not the next one, such as the shell in a new tmux pane, by which time a few dozen PIDs have gone by. Example: `pidbump 200 61` stops at 139 and says so (`stopping at 139: ...`).
+  - **PIDs already in use in between are counted out**, because the kernel jumps over them: with three taken, the stop moves back by three. A PID still in use as a process-group ID counts as taken too.
+  - **It works across the wrap.** `pidbump 101 61` stops near 99940 and lets the kernel wrap by itself.
+  - pidbump's own PID counts as free, since it is gone by the time you start anything.
+
+### Known limits
+- NTH is yours to measure (`pidbump 5000`, start the thing, look at its PID), and it changes with your prompt, shell startup files and tmux configuration.
+- The PIDs in use are looked at once, before the run. Any process that something else starts between the stop and yours puts you off by one. Running pidbump in a pipeline or under `/usr/bin/time` can do the same.
+- If the only possible stop is pidbump's own PID, it refuses (exit 1) and asks you to run it again.
+
+### Tested
+- On real kernels (macOS arm64 and Linux, in CI): the 5th fork gets the target; the 8th fork gets it with three live processes in between; the 8th fork gets PID 101 after a stop at 99991.
 
 ## [0.3.3] - 2026-12-13
 

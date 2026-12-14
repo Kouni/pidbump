@@ -1,6 +1,6 @@
 #!/bin/sh
 # Release notes for one version: its CHANGELOG.md section plus the download hint.
-#   .github/notes.sh 0.3.1
+#   .github/notes.sh 0.4.0
 set -eu
 awk -v h="## [$1]" 'index($0, h) == 1 { on = 1; next } /^## \[/ { on = 0 } on' CHANGELOG.md | sed -e '/./,$!d' > notes.tmp
 [ -s notes.tmp ] || { echo "CHANGELOG.md has no section for $1" >&2; rm -f notes.tmp; exit 1; }

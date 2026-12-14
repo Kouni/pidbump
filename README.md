@@ -4,7 +4,7 @@
 
 **For people who looked at `ps`, saw their shell was PID 48213, and felt a little sad about it.**
 
-pidbump advances the kernel's PID counter until the **last allocated PID equals TARGET**, then stops. Whatever you start next gets the first free PID after it. That is the whole tool. It has no config file, no plugins and no roadmap.
+pidbump advances the kernel's PID counter until the **last allocated PID equals TARGET**, then stops. Whatever you start next gets the first free PID after it. Give it a second number and it aims at a later process instead: `pidbump 200 61` makes the 61st process you start get PID 200. That is the whole tool. It has no config file, no plugins and no roadmap.
 
 Built for macOS on Apple Silicon (arm64). Linux is supported so the tests have somewhere to run.
 
@@ -48,15 +48,15 @@ What it costs: to reach a number behind the counter, the kernel has to go all th
 
 | Exit | Meaning |
 |---|---|
-| 0 | landed exactly on TARGET |
-| 1 | refused before starting (bad argument, out of range, PID in use, another run active, process table nearly full); the PID counter was not touched |
+| 0 | landed exactly on TARGET (with NTH: on the stop it announced in `stopping at N`) |
+| 1 | refused before starting (bad argument, out of range, PID in use, another run active, process table nearly full, no possible stop for NTH); the PID counter was not touched |
 | 2 | aborted mid-run: signal, 60 s timeout, fork failure, or kernel PID behaviour did not match the detected range; every child has been reaped |
-| 3 | overshoot: the counter moved, but another process took the target first; stdout has `overshoot: last pid=N` |
+| 3 | overshoot: the counter moved, but another process took the target (with NTH: the stop) first; stdout has `overshoot: last pid=N` |
 
 ## How it works
 
 1. **Range.** macOS: XNU `PID_MAX` (99999) is a compile-time kernel constant, and no sysctl exposes it. After a wrap, allocation restarts at 100. The tool assumes this range and verifies it: it refuses to start if any live PID is at or above 99999, and aborts if the kernel ever hands out a PID outside the range or wraps before reaching the target. Linux: reads `/proc/sys/kernel/pid_max`.
-2. **Prechecks.** It refuses a target that is in use as a process *or* as a process-group ID (XNU skips both), and refuses to start while another run is active for the same user (see Lock file under Safety).
+2. **Prechecks.** With NTH, it first works out the stop: it walks back from TARGET, wrapping at the bottom of the range, until NTH-1 free PIDs lie in between, and uses that as the target from here on. It refuses a target that is in use as a process *or* as a process-group ID (XNU skips both), and refuses to start while another run is active for the same user (see Lock file under Safety).
 3. **Probe.** 8 serial forks must consume at most 512 PIDs. Otherwise allocation is randomized or the system is spawning heavily, and the tool refuses.
 4. **Calibrate.** A `posix_spawn` that fails at exec (the path is `/dev/null/x`, so nothing can ever run) still makes the kernel allocate and free one PID, at roughly a quarter of the cost of a fork. 32 of them must move the counter by at least 32, otherwise the tool stays on plain forks.
 5. **Bulk.** One worker per P-core (`hw.perflevel0.physicalcpu`, max 16) burns PIDs with those failing spawns until 2000 PIDs before the target. Position is only ever read from a real fork. A blind burst covers at most half of the *free* PIDs left before the next landmark (live PIDs are counted out, since the kernel jumps over them), and all workers' bursts together stay inside half of the 2000 margin.

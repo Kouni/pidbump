@@ -4,7 +4,7 @@ Thanks for caring about a tool whose only job is to make a number look nicer.
 
 ## The scope, honestly
 
-pidbump does one thing: it moves the PID counter to a target and stops. It will stay small. A fix, a faster or safer way to do that one thing, or support for a kernel that behaves differently are all welcome. Config files, daemons, a GUI, or "while you're in there, could it also…" will most likely get a friendly no.
+pidbump does one thing: it moves the PID counter to where you want it and stops. It will stay small. A fix, a faster or safer way to do that one thing, or support for a kernel that behaves differently are all welcome. Config files, daemons, a GUI, or "while you're in there, could it also…" will most likely get a friendly no.
 
 If you are not sure, open a feature request first. It is cheaper than a pull request that gets declined.
 
