@@ -4,7 +4,7 @@
 
 **For people who looked at `ps`, saw their shell was PID 48213, and felt a little sad about it.**
 
-pidbump advances the kernel's PID counter until the **last allocated PID equals TARGET**, then stops. Whatever you start next gets the first free PID after it. Give it a second number and it aims at a later process instead: `pidbump 200 3 && your-command` makes the third process that leads to get PID 200. That is the whole tool. It has no config file, no plugins and no roadmap.
+pidbump advances the kernel's PID counter until the **last allocated PID equals TARGET**, then stops. Whatever you start next gets the first free PID after it. Give it a second number and it aims at a later process instead: `pidbump 200 3 && your-command` gives PID 200 to the third process started after it. That is the whole tool. It has no config file, no plugins and no roadmap.
 
 Built for macOS on Apple Silicon (arm64). Linux is supported so the tests have somewhere to run.
 
@@ -22,7 +22,7 @@ Often the process you care about is not the next one: the command you run starts
 
 ```bash
 pidbump 200 1 && your-command    # your-command is PID 200
-pidbump 200 3 && your-command    # the third process it leads to is PID 200
+pidbump 200 3 && your-command    # the third process started after it is PID 200
 ```
 
 **Put both on one line, like above.** A Mac that looks idle can still start several processes per second in the background (480 a minute on the machine this was tried on). Every one of them that gets in between your stop and your process costs you one PID, so the gap must be milliseconds, not the second it takes to reach for the keyboard. Your prompt counts too: if it runs commands, they take PIDs before your next keystroke does.

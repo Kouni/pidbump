@@ -216,7 +216,7 @@ if [ $FULL = 1 ] || { [ "$OS" != Darwin ] && [ "$MAX" -le 99999 ]; }; then
         sleep 30 & S1=$!; sleep 30 & S2=$!; sleep 30 & S3=$!
         "$BIN" "$T" 8 >"$OUT" 2>&1 &
         PB=$!
-        until grep -q "stopping at" "$OUT" || ! kill -0 $PB 2>/dev/null; do :; done   # the sum is done...
+        until grep -q "stopping at" "$OUT" || ! kill -0 $PB 2>/dev/null; do sleep 0.01; done   # the sum is done...
         kill $S1 $S2 $S3 2>/dev/null; wait $S1 $S2 $S3 2>/dev/null                    # ...now they leave
         wait $PB; R=$?
         : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & G=$!; wait $G
