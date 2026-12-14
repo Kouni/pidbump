@@ -119,6 +119,10 @@ else
     skip "target = orphaned process-group id" "perl not found"
 fi
 
+VER=$(sed -n 's/^version = "\(.*\)"/\1/p' "$(dirname "$0")/../Cargo.toml")
+"$BIN" --version >"$OUT" 2>&1; result "--version prints the version" 0 $? "^pidbump $VER\$"
+"$BIN" -V >"$OUT" 2>&1; result "-V does too" 0 $? "^pidbump $VER\$"
+
 # --- 3. normal runs ---
 # A session outlives its leader while a member in another process group is alive. No process and no
 # group has that number then, yet the kernel still skips it.

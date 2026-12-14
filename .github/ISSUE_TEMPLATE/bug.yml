@@ -12,8 +12,8 @@ body:
     id: version
     attributes:
       label: pidbump version
-      description: The release tag you downloaded, or the commit you built.
-      placeholder: v0.5.1
+      description: "What `pidbump --version` prints (0.5.2 or later), or the release tag you downloaded, or the commit you built."
+      placeholder: v0.5.2
     validations:
       required: true
   - type: dropdown

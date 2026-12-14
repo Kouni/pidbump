@@ -736,11 +736,19 @@ fn stop_for(r: Range, d: i64, k: i64, me: i64, busy: impl Fn(i64) -> bool) -> Op
 }
 
 fn real_main() -> i32 {
+    let mut args = std::env::args_os().skip(1);
+    if let (Some(a), None) = (args.next(), args.next()) {
+        if a == "--version" || a == "-V" {
+            out!("pidbump {}", env!("CARGO_PKG_VERSION"));
+            return 0;
+        }
+    }
     let Some((v, mut t, nth_arg)) = parse_args() else {
         err!("usage: pidbump [-v] TARGET_PID [NTH]");
         err!("  TARGET_PID      stop when the last PID handed out is TARGET_PID");
         err!("  TARGET_PID NTH  stop early, so that the NTH process started afterwards gets TARGET_PID");
         err!("  -v              say what it does; without it a run that lands prints nothing");
+        err!("  -V, --version   print the version");
         return 1;
     };
     let (r, src) = match plat::detect_range() {
