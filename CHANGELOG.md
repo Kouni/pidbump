@@ -4,18 +4,34 @@ Each release's notes on GitHub are the matching section of this file.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-14
+
+One fix for NTH, and advice on how to use it. `pidbump TARGET` alone is unchanged.
+
+### Fixed
+- **NTH could arrive a few PIDs early.** Short-lived processes that sat between the stop and the target while pidbump did its sum were counted as taken; by the end of the lap they had exited and left holes. pidbump now counts again after the lap, and says so when the answer changed (`counted again after the lap: stopping at N instead of M`). A test that parks three such processes missed by four before the fix.
+
+### Changed
+- **README recommends putting pidbump and your command on one line** (`pidbump TARGET NTH && your-command`), so nothing gets in between: an idle Mac was measured starting 480 processes a minute in the background.
+
+### Known limits
+- The maintainer saw NTH hit reliably only after first bumping the counter far away from the target. The fix above covers one way that can happen; whether it was the cause on that machine is not confirmed.
+
+### Project
+- CI now runs on every branch, and new work goes on a branch instead of straight to `main`.
+
 ## [0.4.0] - 2026-12-14
 
 pidbump can now aim at a process that is not the next one. `pidbump TARGET` alone works exactly as before, with the same exit codes.
 
 ### Added
-- **`pidbump TARGET NTH`**: stop early, so that the NTH process started afterwards gets TARGET. For when the process you care about is not the next one, such as the shell in a new tmux pane, by which time a few dozen PIDs have gone by. Example: `pidbump 200 61` stops at 139 and says so (`stopping at 139: ...`).
+- **`pidbump TARGET NTH`**: stop early, so that the NTH process started afterwards gets TARGET. For when the process you care about is not the next one, because the command you run starts others first. Example: `pidbump 200 61` stops at 139 and says so (`stopping at 139: ...`).
   - **PIDs already in use in between are counted out**, because the kernel jumps over them: with three taken, the stop moves back by three. A PID still in use as a process-group ID counts as taken too.
   - **It works across the wrap.** `pidbump 101 61` stops near 99940 and lets the kernel wrap by itself.
   - pidbump's own PID counts as free, since it is gone by the time you start anything.
 
 ### Known limits
-- NTH is yours to measure (`pidbump 5000`, start the thing, look at its PID), and it changes with your prompt, shell startup files and tmux configuration.
+- NTH is yours to measure (`pidbump 5000`, start the thing, look at its PID), and it changes with your prompt and shell startup files.
 - The PIDs in use are looked at once, before the run. Any process that something else starts between the stop and yours puts you off by one. Running pidbump in a pipeline or under `/usr/bin/time` can do the same.
 - If the only possible stop is pidbump's own PID, it refuses (exit 1) and asks you to run it again.
 

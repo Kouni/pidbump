@@ -4,33 +4,34 @@
 
 **For people who looked at `ps`, saw their shell was PID 48213, and felt a little sad about it.**
 
-pidbump advances the kernel's PID counter until the **last allocated PID equals TARGET**, then stops. Whatever you start next gets the first free PID after it. Give it a second number and it aims at a later process instead: `pidbump 200 61` makes the 61st process you start get PID 200. That is the whole tool. It has no config file, no plugins and no roadmap.
+pidbump advances the kernel's PID counter until the **last allocated PID equals TARGET**, then stops. Whatever you start next gets the first free PID after it. Give it a second number and it aims at a later process instead: `pidbump 200 3 && your-command` gives PID 200 to the third process started after it. That is the whole tool. It has no config file, no plugins and no roadmap.
 
 Built for macOS on Apple Silicon (arm64). Linux is supported so the tests have somewhere to run.
 
 ```bash
 cargo build --release
 ./target/release/pidbump 100      # the next new process gets the first free PID after 100
-./target/release/pidbump 200 61   # the 61st process started afterwards gets PID 200
+./target/release/pidbump 200 2    # the 2nd process started afterwards gets PID 200
 ```
 
 Or take the prebuilt arm64 binary from [Releases](https://github.com/Kouni/pidbump/releases).
 
 ## Aiming at one process
 
-Usually the process you care about is not the next one: by the time you have opened a new tmux pane, a few dozen PIDs have gone by. `pidbump TARGET NTH` does the subtraction for you, including the part you cannot do in your head: PIDs that are already taken in between do not count, because the kernel jumps over them.
+Often the process you care about is not the next one: the command you run starts a helper first, or a wrapper, or three. `pidbump TARGET NTH` stops early, so that the NTH process started afterwards gets TARGET. It does the subtraction for you, including the part you cannot do in your head: PIDs that are already taken in between do not count, because the kernel jumps over them.
 
 ```bash
-pidbump 200 61
-# stopping at 139: process number 61 started after that gets pid 200 (0 in between are in use)
-# ok: last pid=139
+pidbump 200 1 && your-command    # your-command is PID 200
+pidbump 200 3 && your-command    # the third process started after it is PID 200
 ```
 
-A low target works too: the count runs backwards across the wrap, so `pidbump 101 61` stops near 99940 and lets the kernel wrap on its own.
+**Put both on one line, like above.** A Mac that looks idle can still start several processes per second in the background (480 a minute on the machine this was tried on). Every one of them that gets in between your stop and your process costs you one PID, so the gap must be milliseconds, not the second it takes to reach for the keyboard. Your prompt counts too: if it runs commands, they take PIDs before your next keystroke does.
 
-To find your NTH once: run `pidbump 5000`, open the pane, and look at `echo $$` in it. If it says 5061, your number is 61. It depends on your setup (prompt, shell startup files, tmux configuration), so measure it again when that changes. And it only holds if nothing else on the machine starts a process in the meantime; if something does, you are off by that many.
+A low target works as well: the count runs backwards across the wrap, so `pidbump 101 3` stops just below the top of the range and lets the kernel wrap on its own.
 
-Run it plain. In `pidbump 200 61 | tee log` or `/usr/bin/time pidbump 200 61`, the helper next to it holds a PID while pidbump does its sum and gives it back afterwards, which can put you off by one.
+To find NTH for something: run `pidbump 5000 1 && your-command`, see which PID the process you care about got, and subtract 4999.
+
+Run pidbump plain. In `pidbump 200 1 | tee log` or `/usr/bin/time pidbump 200 1`, the helper next to it holds a PID while pidbump does its sum and gives it back afterwards. pidbump counts a second time after its lap to catch processes that were only passing through, but it cannot see one that outlives it.
 
 ## Why?
 
@@ -48,7 +49,7 @@ What it costs: to reach a number behind the counter, the kernel has to go all th
 
 | Exit | Meaning |
 |---|---|
-| 0 | landed exactly on TARGET (with NTH: on the stop it announced in `stopping at N`) |
+| 0 | landed exactly on TARGET (with NTH: on the stop it announced in `stopping at N`, or in `counted again` if it printed that) |
 | 1 | refused before starting (bad argument, out of range, PID in use, another run active, process table nearly full, no possible stop for NTH); the PID counter was not touched |
 | 2 | aborted mid-run: signal, 60 s timeout, fork failure, or kernel PID behaviour did not match the detected range; every child has been reaped |
 | 3 | overshoot: the counter moved, but another process took the target (with NTH: the stop) first; stdout has `overshoot: last pid=N` |

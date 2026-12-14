@@ -1,7 +1,6 @@
 name: ci
 on:
   push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -10,6 +9,8 @@ permissions:
 
 jobs:
   test:
+    # a branch in this repository is already tested by its push; pull_request is for forks
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
     strategy:
       fail-fast: false
       matrix:
