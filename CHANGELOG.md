@@ -4,6 +4,12 @@ Each release's notes on GitHub are the matching section of this file.
 
 ## [Unreleased]
 
+### Fixed
+- **A PID still in use as a session ID is now seen as taken.** The kernel skips those, but pidbump only looked at processes and process groups, so it could aim at such a PID and miss by one without a word. It now refuses the target (`pid N is in use (as a process, group or session ID)`) and counts such PIDs out for NTH. Not yet confirmed as the cause of any miss seen on a real Mac.
+
+### Project
+- The "passers-by" NTH test waited with a forked `grep` and `sleep`, which could land on the target and make pidbump refuse: on Linux this failed one full run in three. It now waits with shell builtins only (six full runs clean).
+
 ## [0.5.0] - 2026-12-14
 
 pidbump is now silent when it lands. **This changes the output**: scripts that read `ok: last pid=N` must pass `-v` or use the exit code, which is unchanged.

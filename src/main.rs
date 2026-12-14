@@ -528,6 +528,19 @@ fn in_use(t: i64) -> bool {
     })
 }
 
+/// `in_use`, plus PIDs still in use as a session ID: the kernel skips those too, and `kill` cannot
+/// see a session whose leader has exited and whose members all sit in other process groups.
+/// The sessions are listed once, when this is called.
+fn taken() -> impl Fn(i64) -> bool {
+    let sids: Vec<i64> = plat::live_ids()
+        .unwrap_or_default()
+        .iter()
+        // SAFETY: trivial getter; fails with -1 for a process that is already gone.
+        .map(|&p| i64::from(unsafe { libc::getsid(p as libc::pid_t) }))
+        .collect();
+    move |t| in_use(t) || sids.contains(&t)
+}
+
 /// The lock on one run per user. Dropping it removes the lock file while the lock is still held.
 /// Only the main process may drop it: every forked child leaves through `_exit`, which runs no
 /// destructors, so a child can never remove the file its parent is still using.
@@ -750,15 +763,16 @@ fn real_main() -> i32 {
         err!("target must be {}..{}", r.min, r.max - 1);
         return 1;
     }
-    if in_use(t) {
-        err!("pid {t} is in use, kernel will skip it");
+    let busy = taken();
+    if busy(t) {
+        err!("pid {t} is in use (as a process, group or session ID), kernel will skip it");
         return 1;
     }
     let mut nth = None;
     if let Some(k) = nth_arg {
         // SAFETY: trivial getter.
         let me = i64::from(unsafe { libc::getpid() });
-        let Some((stop, skipped)) = stop_for(r, t, k, me, in_use) else {
+        let Some((stop, skipped)) = stop_for(r, t, k, me, busy) else {
             err!("cannot find a stop that makes process number {k} get pid {t}; try again or pick another pid");
             return 1;
         };
@@ -795,7 +809,7 @@ fn real_main() -> i32 {
     // as taken, then exit and leave holes: the count comes out too low by that many. They cluster
     // right at the counter, so this bites exactly when the counter starts out near the target. After
     // the lap they are gone, so count again then.
-    let again = |(d, k, me): (i64, i64, i64)| stop_for(r, d, k, me, in_use).map(|(s, _)| s);
+    let again = |(d, k, me): (i64, i64, i64)| stop_for(r, d, k, me, taken()).map(|(s, _)| s);
     let recount = nth.map(|a| move || again(a));
     let first = t;
     let done = drive(r, t, n, recount.as_ref().map(|f| f as &dyn Fn() -> Option<i64>));
