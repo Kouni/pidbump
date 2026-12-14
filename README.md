@@ -18,7 +18,7 @@ Or take the prebuilt arm64 binary from [Releases](https://github.com/Kouni/pidbu
 
 ## Aiming at one process
 
-Usually the process you care about is not the next one. Opening a tmux pane, for example, starts a few dozen short-lived processes before the shell you end up looking at. `pidbump TARGET NTH` does the subtraction for you, including the part you cannot do in your head: PIDs that are already taken in between do not count, because the kernel jumps over them.
+Usually the process you care about is not the next one: by the time you have opened a new tmux pane, a few dozen PIDs have gone by. `pidbump TARGET NTH` does the subtraction for you, including the part you cannot do in your head: PIDs that are already taken in between do not count, because the kernel jumps over them.
 
 ```bash
 pidbump 200 61
@@ -26,7 +26,9 @@ pidbump 200 61
 # ok: last pid=139
 ```
 
-To find your NTH once: run `pidbump 5000`, open the pane, and look at `echo $$` in it. If it says 5061, your number is 61. It depends on your shell startup files, so it changes when they do. And it only holds if nothing else on the machine starts a process in the meantime; if something does, you are off by that many.
+To find your NTH once: run `pidbump 5000`, open the pane, and look at `echo $$` in it. If it says 5061, your number is 61. It depends on your setup (prompt, shell startup files, tmux configuration), so measure it again when that changes. And it only holds if nothing else on the machine starts a process in the meantime; if something does, you are off by that many.
+
+Run it plain. In `pidbump 200 61 | tee log` or `/usr/bin/time pidbump 200 61`, the helper next to it holds a PID while pidbump does its sum and gives it back afterwards, which can put you off by one.
 
 ## Why?
 

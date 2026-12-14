@@ -193,6 +193,25 @@ done
 [ "$G" = "$T" ] || R=95
 result "NTH=5: the fifth process afterwards gets the target" 0 $R "stopping at"
 
+# The same with pids taken in between: the stop must move back by one for each of them.
+# Needs a lap (the stop lies behind the counter once the sleepers exist), so only where a lap is affordable.
+if [ $FULL = 1 ] || { [ "$OS" != Darwin ] && [ "$MAX" -le 99999 ]; }; then
+    for i in 1 2 3; do
+        T=$(ahead 400); : >"$OUT"
+        "$BIN" "$((T - 6))" >/dev/null 2>&1                    # sleepers get T-5..T-3; our own pid lands at T-2
+        sleep 30 & S1=$!; sleep 30 & S2=$!; sleep 30 & S3=$!     # three live pids just below the target
+        "$BIN" "$T" 8 >"$OUT" 2>&1; R=$?
+        : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & G=$!; wait $G
+        kill $S1 $S2 $S3 2>/dev/null; wait $S1 $S2 $S3 2>/dev/null
+        [ $R = 0 ] && [ "$G" = "$T" ] && grep -q "([3-9] in between are in use)" "$OUT" && break
+        echo "      (try $i: wanted the 8th pid to be $T, got $G, rc $R: $(grep stopping "$OUT"))"
+    done
+    { [ "$G" = "$T" ] && grep -q "([3-9] in between are in use)" "$OUT"; } || R=94
+    result "NTH=8 across three live pids: still lands, and says so" 0 $R "stopping at"
+else
+    skip "NTH across live pids" "needs a lap: pass --full"
+fi
+
 # --- 5. hostile stdio: no crash ---
 exact 'ahead 300' '"$BIN" "$T" >&- 2>/dev/null'; : >"$OUT"; result "stdout closed" 0 $R
 exact 'ahead 300' '"$BIN" "$T" 2>&- >/dev/null'; : >"$OUT"; result "stderr closed" 0 $R

@@ -45,7 +45,7 @@ Steps:
 
 | Exit code | stderr contains | Verdict | Action |
 |---|---|---|---|
-| 0 | | Working, unless the printed PID differs from TARGET | Explain "last allocated PID" vs "next PID" (README FAQ); label `question`; close if answered |
+| 0 | | Working, unless the printed PID differs from TARGET (without NTH) or from the `stopping at` PID (with NTH) | Explain "last allocated PID" vs "next PID" (README FAQ); label `question`; close if answered |
 | 1 | `is in use`, `already running`, `target must be`, `usage:`, `process table nearly full` | Working as designed: refused before starting | Explain the message; `question`; close |
 | 1 | `lock file ... is not a regular file owned by this user, refusing` | Working as designed (SECURITY.md, known limits) | Explain; `question` |
 | 1 | `lock file ... keeps changing, refusing` | **Bug candidate**: should not happen outside a start/stop storm | `bug`; ask how it was being run |
