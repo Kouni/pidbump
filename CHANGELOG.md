@@ -4,6 +4,9 @@ Each release's notes on GitHub are the matching section of this file.
 
 ## [Unreleased]
 
+### Added
+- **`pidbump TARGET NTH`**: stop early, so that the NTH process started afterwards gets TARGET. For when the process you care about is not the next one, such as the shell in a new tmux pane, which is started after a few dozen others. PIDs already in use in between are counted out, as the kernel jumps over them. `pidbump TARGET` alone works as before.
+
 ## [0.3.3] - 2026-12-13
 
 Documentation only. The program is the same as 0.3.2; this release exists so the README inside the archive matches the one on GitHub.

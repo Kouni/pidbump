@@ -11,9 +11,22 @@ Built for macOS on Apple Silicon (arm64). Linux is supported so the tests have s
 ```bash
 cargo build --release
 ./target/release/pidbump 100      # the next new process gets the first free PID after 100
+./target/release/pidbump 200 61   # the 61st process started afterwards gets PID 200
 ```
 
 Or take the prebuilt arm64 binary from [Releases](https://github.com/Kouni/pidbump/releases).
+
+## Aiming at one process
+
+Usually the process you care about is not the next one. Opening a tmux pane, for example, starts a few dozen short-lived processes before the shell you end up looking at. `pidbump TARGET NTH` does the subtraction for you, including the part you cannot do in your head: PIDs that are already taken in between do not count, because the kernel jumps over them.
+
+```bash
+pidbump 200 61
+# stopping at 139: process number 61 started after that gets pid 200 (0 in between are in use)
+# ok: last pid=139
+```
+
+To find your NTH once: run `pidbump 5000`, open the pane, and look at `echo $$` in it. If it says 5061, your number is 61. It depends on your shell startup files, so it changes when they do. And it only holds if nothing else on the machine starts a process in the meantime; if something does, you are off by that many.
 
 ## Why?
 
@@ -89,7 +102,7 @@ RUSTFLAGS="--cfg pidbump_fake_macos" CARGO_TARGET_DIR=target/fakemac cargo test
 
 **Can I get PID 1?** No. That seat is taken, and on macOS allocation restarts at 100 after a wrap anyway.
 
-**Why did I get 103 and not 101?** pidbump sets the *last allocated* PID. The next process gets the first free one after it, and 101 and 102 were busy. Also, your shell runs things when it starts.
+**Why did I get 103 and not 101?** pidbump sets the *last allocated* PID. The next process gets the first free one after it, and 101 and 102 were busy. Also, your shell runs things when it starts. `pidbump TARGET NTH` accounts for both; see Aiming at one process.
 
 **It printed `overshoot`. Do I run it again?** You can. It costs almost a full lap (see Speed). It never does this by itself.
 

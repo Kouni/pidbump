@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kouni
 
 //! pidbump: advance the PID counter until the last allocated PID == TARGET.
+//! With a second argument NTH it stops early instead, so that the NTH PID handed out afterwards is TARGET.
 //!
 //! Parallel bulk phase that burns PIDs blind with failing posix_spawn calls, then a serial phase for
 //! the last MARGIN PIDs. Position is only ever read from real forks, so it lands exactly.
@@ -667,22 +668,64 @@ fn worker(r: Range, t: i64, main: libc::pid_t, skip_max: i64, live: &[i64]) -> i
     }
 }
 
-fn parse_target() -> Option<i64> {
+/// `TARGET_PID [NTH]`: digits only, at most two arguments. NTH must be at least 1.
+fn parse_args() -> Option<(i64, Option<i64>)> {
+    let num = |a: std::ffi::OsString| -> Option<i64> {
+        let s = a.to_str()?;
+        if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        s.parse().ok()
+    };
     let mut args = std::env::args_os().skip(1); // args_os: non-UTF-8 input must not panic
-    let a = args.next()?;
+    let t = num(args.next()?)?;
+    let nth = match args.next() {
+        Some(a) => Some(num(a).filter(|&k| k >= 1)?),
+        None => None,
+    };
     if args.next().is_some() {
         return None;
     }
-    let s = a.to_str()?;
-    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
+    Some((t, nth))
+}
+
+/// Where the counter must stop so that the `k`-th PID handed out afterwards is `d`.
+///
+/// The kernel hands out free PIDs in order and jumps over busy ones, so exactly `k - 1` free PIDs
+/// must lie between the stop and `d`. Walks back from `d`, wrapping like the kernel. `me` is busy
+/// now but free once this process has exited, so it counts as free in between; it can never be the
+/// stop itself. Returns the stop and how many busy PIDs lie in between, or None if there is no
+/// such stop.
+fn stop_for(r: Range, d: i64, k: i64, me: i64, busy: impl Fn(i64) -> bool) -> Option<(i64, i64)> {
+    let (mut p, mut left, mut skipped) = (d, k - 1, 0);
+    for _ in r.min..r.max {
+        p = if p <= r.min { r.max - 1 } else { p - 1 };
+        if p == d {
+            return None; // went all the way round
+        }
+        let b = busy(p);
+        if left == 0 {
+            if !b {
+                return Some((p, skipped));
+            }
+            if p == me {
+                return None; // stopping below it would put one free PID too many in between
+            }
+            skipped += 1;
+        } else if !b || p == me {
+            left -= 1;
+        } else {
+            skipped += 1;
+        }
     }
-    s.parse().ok()
+    None
 }
 
 fn real_main() -> i32 {
-    let Some(t) = parse_target() else {
-        err!("usage: pidbump TARGET_PID");
+    let Some((mut t, nth)) = parse_args() else {
+        err!("usage: pidbump TARGET_PID [NTH]");
+        err!("  TARGET_PID      stop when the last PID handed out is TARGET_PID");
+        err!("  TARGET_PID NTH  stop early, so that the NTH process started afterwards gets TARGET_PID");
         return 1;
     };
     let (r, src) = match plat::detect_range() {
@@ -704,6 +747,16 @@ fn real_main() -> i32 {
     if in_use(t) {
         err!("pid {t} is in use, kernel will skip it");
         return 1;
+    }
+    if let Some(k) = nth {
+        // SAFETY: trivial getter.
+        let me = i64::from(unsafe { libc::getpid() });
+        let Some((stop, skipped)) = stop_for(r, t, k, me, in_use) else {
+            err!("cannot find a stop that makes process number {k} get pid {t}; try again or pick another pid");
+            return 1;
+        };
+        err!("stopping at {stop}: process number {k} started after that gets pid {t} ({skipped} in between are in use)");
+        t = stop;
     }
     let _lock = match take_lock() {
         Ok(f) => f,
@@ -1168,4 +1221,44 @@ mod tests {
             assert_eq!(plat::free_slots(), None); // kern.maxproc unreadable: refuse rather than guess
         }
     }
+    const R: Range = Range { min: 100, max: 99999 };
+
+    #[test]
+    fn nth_with_nothing_in_the_way_is_plain_subtraction() {
+        assert_eq!(stop_for(R, 200, 61, 5000, |_| false), Some((139, 0)));
+        assert_eq!(stop_for(R, 200, 1, 5000, |_| false), Some((199, 0)));
+    }
+
+    #[test]
+    fn nth_stops_earlier_by_one_for_every_busy_pid_in_between() {
+        let busy = |p| [150, 151, 180].contains(&p);
+        assert_eq!(stop_for(R, 200, 61, 5000, busy), Some((136, 3)));
+    }
+
+    #[test]
+    fn nth_never_stops_on_a_busy_pid() {
+        // 139 would be the stop, but it is taken: the kernel cannot land there
+        let busy = |p| p == 139 || p == 138;
+        assert_eq!(stop_for(R, 200, 61, 5000, busy), Some((137, 2)));
+    }
+
+    #[test]
+    fn nth_counts_our_own_pid_as_free_because_we_will_be_gone() {
+        assert_eq!(stop_for(R, 200, 61, 170, |p| p == 170), Some((139, 0)));
+        // but we cannot stop on ourselves, and stopping lower would be one off
+        assert_eq!(stop_for(R, 200, 61, 139, |p| p == 139), None);
+    }
+
+    #[test]
+    fn nth_wraps_backwards_like_the_kernel_wraps_forwards() {
+        assert_eq!(stop_for(R, 103, 5, 5000, |_| false), Some((99997, 0)));
+        assert_eq!(stop_for(R, 100, 1, 5000, |_| false), Some((99998, 0)));
+    }
+
+    #[test]
+    fn nth_larger_than_the_range_has_no_answer() {
+        assert_eq!(stop_for(R, 200, 200_000, 5000, |_| false), None);
+        assert_eq!(stop_for(R, 200, 61, 5000, |p| p != 200), None);
+    }
+
 }

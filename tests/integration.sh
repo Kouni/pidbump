@@ -95,7 +95,8 @@ for a in "" abc -5 +100 1e3 " 100" "100 " 99999999999999999999999 $'\xff\xfe'; d
     run "$a"; result "bad argument '$a'" 1 $?
 done
 run; result "no argument" 1 $? usage
-run 100 200; result "two arguments" 1 $? usage
+run 100 200 300; result "three arguments" 1 $? usage
+for a in 0 -1 x ""; do run $((MIN + 50)) "$a"; result "bad NTH '$a'" 1 $? usage; done
 run $((MIN - 1)); result "target below range" 1 $? "target must be"
 run $((MAX + 1)); result "target above range" 1 $? "target must be"
 
@@ -178,6 +179,19 @@ if wait_running; then
 else
     wait $M; skip "SIGKILL to main" "run finished before workers were seen"
 fi
+
+# --- NTH: stop early so that the NTH process started afterwards gets the target ---
+# Other processes on the host can take a pid in between; that is not a defect, so try up to 3 times.
+for i in 1 2 3; do
+    T=$(ahead 400)
+    "$BIN" "$T" 5 >"$OUT" 2>&1; R=$?
+    # no command substitution from here to the fifth fork: each `: &` is exactly one pid
+    : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & G=$!; wait $G
+    [ $R = 0 ] && [ "$G" = "$T" ] && break
+    echo "      (try $i: wanted the 5th pid to be $T, got $G, rc $R)"
+done
+[ "$G" = "$T" ] || R=95
+result "NTH=5: the fifth process afterwards gets the target" 0 $R "stopping at"
 
 # --- 5. hostile stdio: no crash ---
 exact 'ahead 300' '"$BIN" "$T" >&- 2>/dev/null'; : >"$OUT"; result "stdout closed" 0 $R

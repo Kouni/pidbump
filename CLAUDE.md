@@ -4,7 +4,7 @@ Instructions for Claude (or any AI agent) working in this repository: writing co
 
 ## What this is
 
-`pidbump TARGET` advances the kernel PID counter until the last allocated PID equals TARGET. One binary, one source file (`src/main.rs`), one dependency (`libc`). macOS arm64 is the real target; Linux exists so tests can run. It is a small tool for people who like tidy PIDs, and it stays small.
+`pidbump TARGET` advances the kernel PID counter until the last allocated PID equals TARGET. `pidbump TARGET NTH` stops early instead, so that the NTH process started afterwards gets TARGET. One binary, one source file (`src/main.rs`), one dependency (`libc`). macOS arm64 is the real target; Linux exists so tests can run. It is a small tool for people who like tidy PIDs, and it stays small.
 
 ## Commands
 
@@ -49,6 +49,8 @@ Steps:
 | 1 | `is in use`, `already running`, `target must be`, `usage:`, `process table nearly full` | Working as designed: refused before starting | Explain the message; `question`; close |
 | 1 | `lock file ... is not a regular file owned by this user, refusing` | Working as designed (SECURITY.md, known limits) | Explain; `question` |
 | 1 | `lock file ... keeps changing, refusing` | **Bug candidate**: should not happen outside a start/stop storm | `bug`; ask how it was being run |
+| 1 | `cannot find a stop that makes process number` | Working as designed: NTH too large, or pidbump's own PID sat exactly on the stop | Suggest running again or another PID; `question` |
+| 0 | (with NTH) the process got a different PID than TARGET | Usually another process started in between, or NTH was measured under different shell startup files | Explain (README, Aiming at one process); `question`. `bug` only if `stopping at` shows a wrong subtraction |
 | 1 | `uses a different range` or `cannot detect pid range` | **Bug candidate**: a kernel with a range the tool does not know | `bug`; ask for the exact OS build |
 | 2 | `allocation is randomized or the system is spawning heavily` | Probe refused: non-sequential PIDs or a busy system | Ask what else was running and whether it repeats; `needs-info` |
 | 2 | `interrupted by signal or timeout` | Ctrl-C, or the 60 s limit: slow machine or Linux with a large `pid_max` | Ask for `pid_max` (Linux) or hardware; README Speed section; `needs-info` |
