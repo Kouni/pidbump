@@ -51,7 +51,7 @@ Things that will surprise you once:
 
 ## Pull requests
 
-- One change per pull request, and keep it small.
+- Work on a branch, not on `main`. One change per pull request, and keep it small.
 - A bug fix comes with a test that fails without the fix. New logic comes with a test.
 - No new dependencies. `libc` is the only one, and that is on purpose.
 - No `unwrap`, `expect`, `panic!` or indexing on runtime paths; clippy enforces it. Every `unsafe` block has a `// SAFETY:` comment saying why it is sound; clippy enforces that too.

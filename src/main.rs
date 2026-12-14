@@ -722,7 +722,7 @@ fn stop_for(r: Range, d: i64, k: i64, me: i64, busy: impl Fn(i64) -> bool) -> Op
 }
 
 fn real_main() -> i32 {
-    let Some((mut t, nth)) = parse_args() else {
+    let Some((mut t, nth_arg)) = parse_args() else {
         err!("usage: pidbump TARGET_PID [NTH]");
         err!("  TARGET_PID      stop when the last PID handed out is TARGET_PID");
         err!("  TARGET_PID NTH  stop early, so that the NTH process started afterwards gets TARGET_PID");
@@ -748,7 +748,8 @@ fn real_main() -> i32 {
         err!("pid {t} is in use, kernel will skip it");
         return 1;
     }
-    if let Some(k) = nth {
+    let mut nth = None;
+    if let Some(k) = nth_arg {
         // SAFETY: trivial getter.
         let me = i64::from(unsafe { libc::getpid() });
         let Some((stop, skipped)) = stop_for(r, t, k, me, in_use) else {
@@ -756,6 +757,7 @@ fn real_main() -> i32 {
             return 1;
         };
         err!("stopping at {stop}: process number {k} started after that gets pid {t} ({skipped} in between are in use)");
+        nth = Some((t, k, me));
         t = stop;
     }
     let _lock = match take_lock() {
@@ -781,7 +783,21 @@ fn real_main() -> i32 {
         return 1;
     };
 
-    match drive(r, t, n) {
+    // Short-lived processes that sit between the stop and the target while we do the sum are counted
+    // as taken, then exit and leave holes: the count comes out too low by that many. They cluster
+    // right at the counter, so this bites exactly when the counter starts out near the target. After
+    // the lap they are gone, so count again then.
+    let again = |(d, k, me): (i64, i64, i64)| stop_for(r, d, k, me, in_use).map(|(s, _)| s);
+    let recount = nth.map(|a| move || again(a));
+    let first = t;
+    let done = drive(r, t, n, recount.as_ref().map(|f| f as &dyn Fn() -> Option<i64>));
+    if let Ok((_, t2)) = done {
+        if t2 != first {
+            err!("counted again after the lap: stopping at {t2} instead of {first}");
+        }
+        t = t2;
+    }
+    match done.map(|(p, _)| p) {
         Ok(p) if p == t => {
             out!("ok: last pid={p}");
             0
@@ -798,7 +814,9 @@ fn real_main() -> i32 {
 }
 
 /// Probe, bulk phase with `n` workers, serial phase. Returns the last PID allocated.
-fn drive(r: Range, t: i64, n: i64) -> Result<i64, Abort> {
+/// `recount`, if given, is asked once for a fresh target after the bulk phase (see `real_main`).
+/// Returns the last PID allocated and the target that was finally aimed at.
+fn drive(r: Range, mut t: i64, n: i64, recount: Option<&dyn Fn() -> Option<i64>>) -> Result<(i64, i64), Abort> {
     // Without the list of live PIDs there is no safe blind burning: stay on forks.
     let live = plat::live_ids();
     let mut a = Fork { stop: &STOP, parent: None, skip_max: 0, live: live.as_deref().unwrap_or(&[]) };
@@ -847,10 +865,18 @@ fn drive(r: Range, t: i64, n: i64) -> Result<i64, Abort> {
         p = a.burn()?;
         check_range(r, p, false)?;
         if remaining(r, p, t, p > t) > MARGIN {
-            return Ok(p); // something else ate MARGIN PIDs during the bulk phase: report overshoot
+            return Ok((p, t)); // something else ate MARGIN PIDs during the bulk phase: report overshoot
+        }
+        // The workers are reaped and the lap is nearly done: whatever was only passing through the
+        // target area when we started has had time to leave. Take the new stop only if it is still
+        // ahead of us and inside the serial phase's reach.
+        if let Some(t2) = recount.and_then(|f| f()) {
+            if remaining(r, p, t2, p > t2) <= MARGIN {
+                t = t2;
+            }
         }
     }
-    run(&mut a, r, &STOP, p, t, 0)
+    run(&mut a, r, &STOP, p, t, 0).map(|p| (p, t))
 }
 
 fn main() {

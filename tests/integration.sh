@@ -188,7 +188,7 @@ for i in 1 2 3; do
     # no command substitution from here to the fifth fork: each `: &` is exactly one pid
     : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & G=$!; wait $G
     [ $R = 0 ] && [ "$G" = "$T" ] && break
-    echo "      (try $i: wanted the 5th pid to be $T, got $G, rc $R)"
+    echo "      (try $i: wanted the 5th pid to be $T, got $G, rc $R: $(grep -E 'stopping|again|cannot|in use' "$OUT" | tr '\n' ' '))"
 done
 [ "$G" = "$T" ] || R=95
 result "NTH=5: the fifth process afterwards gets the target" 0 $R "stopping at"
@@ -204,10 +204,28 @@ if [ $FULL = 1 ] || { [ "$OS" != Darwin ] && [ "$MAX" -le 99999 ]; }; then
         : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & G=$!; wait $G
         kill $S1 $S2 $S3 2>/dev/null; wait $S1 $S2 $S3 2>/dev/null
         [ $R = 0 ] && [ "$G" = "$T" ] && grep -q "([3-9] in between are in use)" "$OUT" && break
-        echo "      (try $i: wanted the 8th pid to be $T, got $G, rc $R: $(grep stopping "$OUT"))"
+        echo "      (try $i: wanted the 8th pid to be $T, got $G, rc $R: $(grep -E 'stopping|again|cannot|in use' "$OUT" | tr '\n' ' '))"
     done
     { [ "$G" = "$T" ] && grep -q "([3-9] in between are in use)" "$OUT"; } || R=94
     result "NTH=8 across three live pids: still lands, and says so" 0 $R "stopping at"
+    # Short-lived processes in between when the sum is done, gone when the lap ends: the first count is
+    # too low by three, and only counting again after the lap gets it right.
+    for i in 1 2 3; do
+        T=$(ahead 400); : >"$OUT"
+        "$BIN" "$((T - 6))" >/dev/null 2>&1
+        sleep 30 & S1=$!; sleep 30 & S2=$!; sleep 30 & S3=$!
+        "$BIN" "$T" 8 >"$OUT" 2>&1 &
+        PB=$!
+        until grep -q "stopping at" "$OUT" || ! kill -0 $PB 2>/dev/null; do :; done   # the sum is done...
+        kill $S1 $S2 $S3 2>/dev/null; wait $S1 $S2 $S3 2>/dev/null                    # ...now they leave
+        wait $PB; R=$?
+        : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & G=$!; wait $G
+        [ $R = 0 ] && [ "$G" = "$T" ] && break
+        echo "      (try $i: wanted the 8th pid to be $T, got $G, rc $R: $(grep -E 'stopping|again|cannot|in use' "$OUT" | tr '\n' ' '))"
+    done
+    [ "$G" = "$T" ] || R=92
+    result "NTH=8 while three passers-by sit in between: counted again after the lap" 0 $R "counted again"
+
     # A target just after the wrap point: the stop lies at the top of the range, on the other side.
     for i in 1 2 3; do
         T=$(free_from $((MIN + 1))); : >"$OUT"
@@ -215,7 +233,7 @@ if [ $FULL = 1 ] || { [ "$OS" != Darwin ] && [ "$MAX" -le 99999 ]; }; then
         : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & G=$!; wait $G
         ST=$(sed -n 's/^stopping at \([0-9]*\):.*/\1/p' "$OUT")
         [ $R = 0 ] && [ "$G" = "$T" ] && break
-        echo "      (try $i: wanted the 8th pid to be $T, got $G, rc $R: $(grep stopping "$OUT"))"
+        echo "      (try $i: wanted the 8th pid to be $T, got $G, rc $R: $(grep -E 'stopping|again|cannot|in use' "$OUT" | tr '\n' ' '))"
     done
     { [ "$G" = "$T" ] && [ "${ST:-0}" -gt "$T" ]; } || R=93   # the stop must be above the target: it wrapped
     result "NTH=8 to $T, just after the wrap: stops at ${ST:-?} near the top" 0 $R "stopping at"
