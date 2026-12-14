@@ -1,6 +1,6 @@
 [package]
 name = "pidbump"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 rust-version = "1.77"
 description = "Advance the PID counter so that the next process, or the Nth one, gets the PID you want (macOS ARM64 first)"

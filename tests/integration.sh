@@ -120,6 +120,15 @@ else
 fi
 
 # --- 3. normal runs ---
+# A session outlives its leader while a member in another process group is alive. No process and no
+# group has that number then, yet the kernel still skips it.
+set -- $(perl -MPOSIX -e 'pipe(R, W); if (!fork) { setsid(); my $s = $$; if (!fork) { setpgid(0, 0); close R;
+    print W "$s $$"; close W; close STDIN; close STDOUT; close STDERR; sleep 60; exit } exit }
+    close W; print scalar <R>; wait')
+if in_use "$1"; then skip "target held only as a session ID" "pid $1 was taken again"
+else run "$1"; result "target held only as a session ID: refused" 1 $? "session ID"; fi
+kill "$2" 2>/dev/null
+
 exact 'ahead 300' '"$BIN" "$T" >"$OUT" 2>&1'
 [ -s "$OUT" ] && R=97   # one byte on the terminal is enough to set off whatever redraws it
 result "a run that lands prints nothing without -v" 0 $R
@@ -219,7 +228,10 @@ if [ $FULL = 1 ] || { [ "$OS" != Darwin ] && [ "$MAX" -le 99999 ]; }; then
         sleep 30 & S1=$!; sleep 30 & S2=$!; sleep 30 & S3=$!
         "$BIN" -v "$T" 8 >"$OUT" 2>&1 &
         PB=$!
-        until grep -q "stopping at" "$OUT" || ! kill -0 $PB 2>/dev/null; do sleep 0.01; done   # the sum is done...
+        # Builtins only, even if it spins for a moment: a forked grep or sleep here gets the next PIDs,
+        # T among them, and pidbump then finds its target in use and refuses.
+        seen() { local l; while IFS= read -r l; do case $l in "stopping at"*) return 0 ;; esac; done <"$OUT"; return 1; }
+        until seen || ! kill -0 $PB 2>/dev/null; do :; done   # the sum is done...
         kill $S1 $S2 $S3 2>/dev/null; wait $S1 $S2 $S3 2>/dev/null                    # ...now they leave
         wait $PB; R=$?
         : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & wait $!; : & G=$!; wait $G
