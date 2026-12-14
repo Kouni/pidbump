@@ -46,7 +46,7 @@ Steps:
 
 | Exit code | stderr contains | Verdict | Action |
 |---|---|---|---|
-| 0 | | Working, unless the printed PID differs from TARGET (without NTH) or from the announced stop (with NTH: the `stopping at` PID, or the `counted again` one if printed) | Explain "last allocated PID" vs "next PID" (README FAQ); label `question`; close if answered |
+| 0 | | Working (silent without `-v`; ask for a `-v` run), unless the printed PID differs from TARGET (without NTH) or from the announced stop (with NTH: the `stopping at` PID, or the `counted again` one if printed) | Explain "last allocated PID" vs "next PID" (README FAQ); label `question`; close if answered |
 | 1 | `is in use`, `already running`, `target must be`, `usage:`, `process table nearly full` | Working as designed: refused before starting | Explain the message; `question`; close |
 | 1 | `lock file ... is not a regular file owned by this user, refusing` | Working as designed (SECURITY.md, known limits) | Explain; `question` |
 | 1 | `lock file ... keeps changing, refusing` | **Bug candidate**: should not happen outside a start/stop storm | `bug`; ask how it was being run |
@@ -60,7 +60,7 @@ Steps:
 | 3 | | Overshoot: another process took the target | Explain; `question`. If "every time" on a quiet machine: `bug` |
 | 128+ or hung | | **Bug** | `bug`; reproduce on CI if possible |
 
-`counted again after the lap: stopping at N instead of M` on stderr is information, not an error. Every exit-2 line starts with `aborted:` and ends with `all children reaped`. If the strings above no longer match `describe()` and `real_main()` in `src/main.rs`, the source wins: fix this table.
+`counted again after the lap: stopping at N instead of M` on stderr (with `-v`) is information, not an error. A report with no output at all and exit 0 is a normal run. Every exit-2 line starts with `aborted:` and ends with `all children reaped`. If the strings above no longer match `describe()` and `real_main()` in `src/main.rs`, the source wins: fix this table.
 
 4. If a required answer is missing or vague, ask for exactly that field once, and label `needs-info`.
 5. When triage is done, remove `needs-triage`. Close only: duplicates, answered questions, and reports that are working as designed. Everything else stays open for the maintainer.

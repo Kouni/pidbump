@@ -669,7 +669,7 @@ fn worker(r: Range, t: i64, main: libc::pid_t, skip_max: i64, live: &[i64]) -> i
 }
 
 /// `TARGET_PID [NTH]`: digits only, at most two arguments. NTH must be at least 1.
-fn parse_args() -> Option<(i64, Option<i64>)> {
+fn parse_args() -> Option<(bool, i64, Option<i64>)> {
     let num = |a: std::ffi::OsString| -> Option<i64> {
         let s = a.to_str()?;
         if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
@@ -677,7 +677,8 @@ fn parse_args() -> Option<(i64, Option<i64>)> {
         }
         s.parse().ok()
     };
-    let mut args = std::env::args_os().skip(1); // args_os: non-UTF-8 input must not panic
+    let mut args = std::env::args_os().skip(1).peekable(); // args_os: non-UTF-8 input must not panic
+    let v = args.next_if(|a| a == "-v").is_some();
     let t = num(args.next()?)?;
     let nth = match args.next() {
         Some(a) => Some(num(a).filter(|&k| k >= 1)?),
@@ -686,7 +687,7 @@ fn parse_args() -> Option<(i64, Option<i64>)> {
     if args.next().is_some() {
         return None;
     }
-    Some((t, nth))
+    Some((v, t, nth))
 }
 
 /// Where the counter must stop so that the `k`-th PID handed out afterwards is `d`.
@@ -722,10 +723,11 @@ fn stop_for(r: Range, d: i64, k: i64, me: i64, busy: impl Fn(i64) -> bool) -> Op
 }
 
 fn real_main() -> i32 {
-    let Some((mut t, nth_arg)) = parse_args() else {
-        err!("usage: pidbump TARGET_PID [NTH]");
+    let Some((v, mut t, nth_arg)) = parse_args() else {
+        err!("usage: pidbump [-v] TARGET_PID [NTH]");
         err!("  TARGET_PID      stop when the last PID handed out is TARGET_PID");
         err!("  TARGET_PID NTH  stop early, so that the NTH process started afterwards gets TARGET_PID");
+        err!("  -v              say what it does; without it a run that lands prints nothing");
         return 1;
     };
     let (r, src) = match plat::detect_range() {
@@ -735,7 +737,11 @@ fn real_main() -> i32 {
             return 1;
         }
     };
-    err!("pid range {}..{} ({src})", r.min, r.max - 1);
+    // Quiet unless asked: a line on the terminal can itself make something start a process (a status
+    // bar that runs a script on every redraw), and that process takes the PID we just aimed at.
+    if v {
+        err!("pid range {}..{} ({src})", r.min, r.max - 1);
+    }
     if let Err(e) = plat::live_pids_fit(r) {
         err!("{e}");
         return 1;
@@ -756,7 +762,9 @@ fn real_main() -> i32 {
             err!("cannot find a stop that makes process number {k} get pid {t}; try again or pick another pid");
             return 1;
         };
-        err!("stopping at {stop}: process number {k} started after that gets pid {t} ({skipped} in between are in use)");
+        if v {
+            err!("stopping at {stop}: process number {k} started after that gets pid {t} ({skipped} in between are in use)");
+        }
         nth = Some((t, k, me));
         t = stop;
     }
@@ -792,14 +800,16 @@ fn real_main() -> i32 {
     let first = t;
     let done = drive(r, t, n, recount.as_ref().map(|f| f as &dyn Fn() -> Option<i64>));
     if let Ok((_, t2)) = done {
-        if t2 != first {
+        if v && t2 != first {
             err!("counted again after the lap: stopping at {t2} instead of {first}");
         }
         t = t2;
     }
     match done.map(|(p, _)| p) {
         Ok(p) if p == t => {
-            out!("ok: last pid={p}");
+            if v {
+                out!("ok: last pid={p}");
+            }
             0
         }
         Ok(p) => {

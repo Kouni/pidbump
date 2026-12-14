@@ -14,6 +14,8 @@ cargo build --release
 ./target/release/pidbump 200 2    # the 2nd process started afterwards gets PID 200
 ```
 
+A run that lands prints nothing and exits 0; it only speaks when something went wrong. `pidbump -v 200` says what it does (`pid range ...`, `ok: last pid=200`).
+
 Or take the prebuilt arm64 binary from [Releases](https://github.com/Kouni/pidbump/releases).
 
 ## Aiming at one process
@@ -28,6 +30,8 @@ pidbump 200 3 && your-command    # the third process started after it is PID 200
 **Put both on one line, like above.** A Mac that looks idle can still start several processes per second in the background (480 a minute on the machine this was tried on). Every one of them that gets in between your stop and your process costs you one PID, so the gap must be milliseconds, not the second it takes to reach for the keyboard. Your prompt counts too: if it runs commands, they take PIDs before your next keystroke does.
 
 A low target works as well: the count runs backwards across the wrap, so `pidbump 101 3` stops just below the top of the range and lets the kernel wrap on its own.
+
+**It is silent on purpose.** A line printed on the terminal can itself start a process: a status bar that runs a script on every redraw did exactly that on the machine this was tried on, and took the target three times out of three. With the output thrown away it hit five times out of five. So use `-v` to look, not to aim.
 
 To find NTH for something: run `pidbump 5000 1 && your-command`, see which PID the process you care about got, and subtract 4999.
 
@@ -49,7 +53,7 @@ What it costs: to reach a number behind the counter, the kernel has to go all th
 
 | Exit | Meaning |
 |---|---|
-| 0 | landed exactly on TARGET (with NTH: on the stop it announced in `stopping at N`, or in `counted again` if it printed that) |
+| 0 | landed exactly on TARGET (with NTH: on the stop, which `-v` shows in `stopping at N`, or in `counted again` if it prints that); prints nothing without `-v` |
 | 1 | refused before starting (bad argument, out of range, PID in use, another run active, process table nearly full, no possible stop for NTH); the PID counter was not touched |
 | 2 | aborted mid-run: signal, 60 s timeout, fork failure, or kernel PID behaviour did not match the detected range; every child has been reaped |
 | 3 | overshoot: the counter moved, but another process took the target (with NTH: the stop) first; stdout has `overshoot: last pid=N` |
